@@ -43,8 +43,10 @@ import (
 
 	"openbin.ai/binny/internal/agent"
 	"openbin.ai/binny/internal/api"
+	"openbin.ai/binny/internal/app"
 	"openbin.ai/binny/internal/config"
 	"openbin.ai/binny/internal/llm"
+	"openbin.ai/binny/internal/skills"
 	"openbin.ai/binny/internal/tools"
 )
 
@@ -82,6 +84,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	s := &server{opts: opts, curDir: opts.Dir, ep: opts.Endpoints}
+	// The backend's own log also feeds the Console (it still goes to stderr,
+	// where the Electron shell and a terminal user see it).
+	log.SetOutput(io.MultiWriter(os.Stderr, logWriter{s.console()}))
 	srv := &http.Server{
 		Addr:              opts.Addr,
 		Handler:           s.routes(),
@@ -153,6 +158,12 @@ type server struct {
 	curProj   *api.Project    // the project behind the open target, when known (sample.go)
 	curSample string          // host path of the attached raw sample ("" = none)
 	curXReg   *tools.Registry // sandbox/decompile tools over curSample; nil = rebuild on use
+	curDyn    app.Dynamic     // dynamic-analysis level for the open target (off by default; dynamic.go)
+
+	skillsOn []skills.Skill // agent skills the analyst switched on (/skill; skills.go). Not tied to a target; never persisted
+
+	conOnce sync.Once
+	con     *console // the Console's log ring (console.go); use s.console()
 
 	// progress is the active chat's SSE progress sink (set for the duration of a
 	// request), so a minutes-long tool like decompile_sample can stream status
@@ -249,6 +260,7 @@ func (s *server) setDir(d string) {
 	s.curPID, s.curPName = "", "" // a local tree (dropped APK / --serve-dir), not a cloud project
 	s.curReg, s.curTB = nil, nil
 	s.curProj, s.curSample, s.curXReg = nil, "", nil // a new target starts without a sample
+	s.curDyn = app.DynamicOff                        // and with dynamic analysis off
 	s.mu.Unlock()
 }
 
@@ -260,6 +272,7 @@ func (s *server) setDirProject(d, projectID string) {
 	s.curPID, s.curPName = projectID, ""
 	s.curReg, s.curTB = nil, nil
 	s.curProj, s.curSample, s.curXReg = nil, "", nil // a new target starts without a sample
+	s.curDyn = app.DynamicOff                        // and with dynamic analysis off
 	s.mu.Unlock()
 }
 
@@ -273,6 +286,7 @@ func (s *server) setBinaryProject(projectID string, reg *tools.Registry, tb *too
 	s.curReg = reg
 	s.curTB = tb
 	s.curProj, s.curSample, s.curXReg = nil, "", nil // a new target starts without a sample
+	s.curDyn = app.DynamicOff                        // and with dynamic analysis off
 	s.mu.Unlock()
 }
 
@@ -331,6 +345,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/analyze", s.handleAnalyze)
 	mux.HandleFunc("/api/job", s.handleJob)
 	mux.HandleFunc("/api/sample", s.handleSample)
+	mux.HandleFunc("/api/dynamic", s.handleDynamic)
+	mux.HandleFunc("/api/skills", s.handleSkills)
+	mux.HandleFunc("/api/console", s.handleConsole)
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/crew", s.handleCrew)
 	mux.HandleFunc("/api/missions", s.handleMissions)

@@ -186,11 +186,139 @@ event layer + session-manager driver) is the real ~1–2 week piece. The current
 chat is a direct provider call, not the staged engine — deliberately, so the
 offline loop works today.
 
-## 7. Dynamic analysis — DRAFT pipeline (future)
+## 7. Dynamic analysis
 
-Everything today is **static** (reads decompiled output). Dynamic analysis is
-greenfield, but the tool registry makes agent integration trivial; the real work
-is the **sandbox + a stateful session abstraction**.
+**Status.** The first slice is built: scripted emulation runs under QEMU
+(user and system) and Renode, each with GDB attached, driven by one tool
+(`emulate`) and one crew member (Rig); and scripted Frida runs of an APK in
+an Android guest (`frida`). See §7.0. The rest of this section (§7.1 onward)
+is the original draft and is still the plan for what is left: live stateful
+sessions, network capture.
+
+### 7.0 What ships today
+
+- **Off by default, per session.** `/dynamic on` (TUI and the Desktop chat box)
+  turns it on; it is never persisted, and opening another target in Desktop
+  turns it back off. `/dynamic user` additionally allows qemu-user in a malware
+  session (see isolation below). `/dynamic android` allows what `on` does plus
+  Android runs of an APK. `/dynamic off` returns to static only.
+- **One tool, `emulate`** (`internal/agent/dynamic_tools.go`), BIN projects
+  only. One call is one run from a cold start: the emulator boots stopped at
+  its GDB stub, the GDB script runs under a time limit, everything is torn
+  down. Nothing carries over between calls.
+
+  | Backend | For | Needs |
+  |---|---|---|
+  | `qemu-user` | one Linux ELF of any arch | `arch`; `sysroot` for dynamic linking (a carved firmware root, or a bundled cross libc); `args` / `env` / `stdin_file` |
+  | `qemu-system` | kernels, bootloaders, whole firmware images | `arch`, `qemu_args` (machine + how the image loads) |
+  | `renode` | bare-metal MCU firmware | `resc` (machine, platform description, image load) |
+
+- **Evidence.** Each run keeps `driver.sh`, `gdb.cmd`, `gdb.log` and the
+  console log in `dyn/run-NNN` in the workspace, so a run can be re-read or
+  re-run by hand. Findings cite the run directory.
+- **Rig** (`internal/agent/crew.go`) takes one claim the crew inferred, sets a
+  breakpoint at the address static analysis gave, and records what the run
+  showed. It is never part of an auto-assembled crew.
+- **Image.** `openbin/binny-dynamic:1`, built from `sandbox/dynamic/`
+  (`docker build -t openbin/binny-dynamic:1 sandbox/dynamic`, about 1.2 GB).
+  Separate from the extraction image, which still never runs anything.
+
+- **`frida`, for APK projects** (`internal/agent/frida_tools.go`,
+  `internal/sandbox/android.go`). One call is one run from a cold start: a
+  fresh Android 11 guest boots (the Android Emulator: x86_64, rooted, ARM
+  libraries translated), frida-server is started in it, the APK is installed
+  and launched with the caller's Frida script loaded, the scripted `inputs`
+  are played, and the guest is thrown away.
+
+  | Field | What it does |
+  |---|---|
+  | `script` | Frida JavaScript (Frida 16, `Java` built in); `send()` and `console.log()` land in `frida.log`; `send('BINNY_DONE')` ends the run early |
+  | `inputs` | drive the app in order: `sleep N`, `ui` (screen elements with tap coordinates), `tap`, `swipe`, `text`, `keyevent`, `start PKG/.Activity`, `monkey N`, `shell CMD` (root shell in the guest) |
+  | `launch` | `spawn` (default: hooks in place before any app code) or `attach` |
+  | `target` / `package` | another APK under `/work`, or which package to hook |
+
+  Each run keeps `android_run.py` (the driver), `run.json`, `frida.js`,
+  `frida.log`, `android.log` (timeline and inputs) and `logcat.log` in
+  `dyn/run-NNN`. Booting takes about a minute per run.
+- **Android image.** `openbin/binny-android:1`, built from `sandbox/android/`
+  (`docker build -t openbin/binny-android:1 sandbox/android`, several GB). It
+  contains the Android SDK emulator and a Google system image: building it
+  accepts the Android SDK licences, and the result may not be redistributed,
+  so it is built locally and never published. Needs a Linux host with
+  `/dev/kvm`.
+
+**Isolation of an Android run** (`internal/sandbox/android.go`):
+
+- The APK and the Frida script only ever run inside the guest, a KVM virtual
+  machine with its own kernel.
+- The container keeps the hardening below (offline, non-root, read-only
+  rootfs, no capabilities) and adds one thing: `/dev/kvm`. That exposes the
+  host's KVM interface to the container, which is why Android runs have their
+  own opt-in instead of riding on `/dynamic on`.
+- The run is described by `run.json` and read by a fixed driver; nothing the
+  model supplies becomes part of a command line in the container. `inputs`
+  are commands for the guest.
+- The guest's disks live on an anonymous volume deleted with the container.
+
+**Isolation** (`internal/sandbox/dynamic.go`):
+
+- Same hardening as the static tier: `--network none`, non-root, read-only
+  rootfs, no capabilities, `no-new-privileges`, CPU / memory / pids limits.
+- The sample is never executed natively. The command line is built in Go from
+  structured fields, every value shell-quoted; the model cannot pass a shell
+  command, and the GDB script may not use `shell`, `python`, `source`, `run`,
+  `start`, `attach` or `target`, any abbreviation of them, or a command that
+  runs another one from its arguments (`alias`, `with`, `server`,
+  `interpreter-exec`, `thread apply ... shell`).
+- The workspace is mounted read-only for the run; only `dyn/run-NNN` is
+  writable.
+- The container is named and killed on timeout or Stop.
+- `qemu-user` is **not** an isolation boundary: the guest's syscalls go to the
+  container's kernel, so the container alone is the boundary. That is why it
+  needs `/dynamic user` in a malware session. `qemu-system` and Renode emulate
+  the whole machine.
+
+**Watching it happen: the Console.** BINNY Desktop has a log dock under the
+chat (the **Console** button in the top bar, `/console`, or Ctrl+`). It shows
+what the backend is doing underneath the conversation, live:
+
+| Source | What it shows |
+|---|---|
+| Mission | each crew step starting, finishing or being skipped (and why) |
+| Model | every LLM request and how it came back: stop reason, tokens, time, the tools it asked for, or the provider's error |
+| Tools | every tool call with its arguments, duration and result size; failures in red. **Verbose** adds the text each tool returned |
+| Sandbox | each static `run` command with its stdout, stderr and exit code |
+| Emulator | a dynamic run as it is written: the GDB script, then `gdb.log`, the emulator's console and the guest's serial port line by line; for an Android run, the Frida script, the run's timeline and what the script reports |
+| Server | the backend's own log (decompile, analyze, startup) |
+
+Lines carry the crew member that caused them. The dock filters by source,
+follows the tail until you scroll up, and can be copied or cleared. It is
+diagnostics only: nothing in it is sent to the model or saved, the backend keeps
+the newest 5000 lines in memory (`internal/serve/console.go`, `GET /api/console`
+as SSE), and it is empty again after a restart. The TUI has no equivalent yet.
+
+**Known limits.**
+
+- Scripted, not interactive: every run restarts the target, which is slow for
+  firmware that takes long to boot.
+- No network at all, so no C2 capture yet (§7.2 tshark / fake-net).
+- Parity cannot re-read a run directory (it has read tools only), so a finding
+  that rests on a run is checked against its static evidence only.
+- Renode platforms that fetch SVD files try to download them and fail offline;
+  the run continues without register names.
+- No Windows guests: a PE cannot be run.
+- Android: one guest (Android 11, x86_64). Hooks inside ARM-only native
+  libraries are unreliable because that code is translated; Java-level hooks
+  are unaffected. Split APKs / XAPK bundles are not installed. The guest is
+  offline and is recognisably an emulator, so an app that checks for either
+  needs the check hooked. Linux hosts with KVM only.
+
+End-to-end tests against the real image:
+`sh internal/sandbox/testdata/dynamic/build.sh <dir>` builds the two test
+targets, then
+`BINNY_DYNAMIC_TEST_DIR=<dir> go test ./internal/sandbox -run Emulate -v`.
+For Android, with any harmless APK that has a launcher activity:
+`BINNY_ANDROID_TEST_APK=<apk> go test ./internal/sandbox -run FridaEndToEnd -v -timeout 20m`.
 
 ### 7.1 Two new primitives
 

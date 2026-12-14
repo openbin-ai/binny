@@ -5,9 +5,11 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"openbin.ai/binny/internal/api"
 	"openbin.ai/binny/internal/config"
+	"openbin.ai/binny/internal/skills"
 )
 
 // Mode is the analysis lens, mirroring the backend AnalysisMode enum.
@@ -61,6 +63,55 @@ const (
 	PhaseReview      Phase = "REVIEW"
 )
 
+// Dynamic is how far dynamic analysis — RUNNING the sample under an emulator —
+// is allowed in this session. It is off at the start of every session and is
+// never persisted: executing a sample is a decision made per sitting.
+type Dynamic string
+
+const (
+	// DynamicOff: static only (the default).
+	DynamicOff Dynamic = ""
+	// DynamicEmulated: whole-machine emulation (qemu-system, Renode) is
+	// allowed; qemu-user too in a vuln-research session.
+	DynamicEmulated Dynamic = "on"
+	// DynamicUser additionally allows qemu-user in a malware session, where
+	// only the sandbox container stands between the sample and the host
+	// kernel.
+	DynamicUser Dynamic = "user"
+	// DynamicAndroid allows what DynamicEmulated does, plus running an APK in
+	// an Android guest (the Android Emulator) with Frida attached. Separate
+	// because the guest needs the host's /dev/kvm passed into the sandbox.
+	DynamicAndroid Dynamic = "android"
+)
+
+// ParseDynamic reads a /dynamic argument.
+func ParseDynamic(v string) (Dynamic, bool) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "off", "0", "false", "no":
+		return DynamicOff, true
+	case "on", "1", "true", "yes", "emulated":
+		return DynamicEmulated, true
+	case "user", "full":
+		return DynamicUser, true
+	case "android", "frida", "apk":
+		return DynamicAndroid, true
+	}
+	return DynamicOff, false
+}
+
+// DynamicLabel describes a level in one line.
+func DynamicLabel(d Dynamic) string {
+	switch d {
+	case DynamicEmulated:
+		return "on — the crew may run the sample under qemu-system and Renode (and qemu-user in vuln research), offline, with GDB attached"
+	case DynamicAndroid:
+		return "on, Android included — the crew may run an APK in an Android guest (a KVM virtual machine, offline) with Frida attached, and binaries under qemu-system and Renode"
+	case DynamicUser:
+		return "on, qemu-user included — in a malware session only the sandbox container separates a qemu-user run from the host kernel"
+	}
+	return "off — static analysis only; the sample is never run"
+}
+
 // Session is the live BINNY session.
 type Session struct {
 	Endpoints config.Endpoints
@@ -87,6 +138,14 @@ type Session struct {
 	// extraction sandbox. Empty = per-sample default under
 	// ~/.local/share/binny/workspaces/ (resolved lazily; see /workspace).
 	WorkspacePath string
+
+	// Dynamic is the dynamic-analysis level (see Dynamic). Off by default.
+	Dynamic Dynamic
+
+	// Skills are the installed agent skills the analyst switched on for this
+	// session (/skill). Their instructions are added to the system prompt of
+	// BINNY and every crew member. Empty at the start of every session.
+	Skills []skills.Skill
 }
 
 // NewSession builds a session with provider/model resolved from config

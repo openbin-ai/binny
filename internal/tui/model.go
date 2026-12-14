@@ -716,6 +716,9 @@ func (m *Model) submitSlash(val string) (tea.Model, tea.Cmd) {
 		return m, m.cmdSamples()
 	case "/switch", "/use":
 		return m, m.cmdSwitch(strings.TrimSpace(strings.TrimPrefix(val, fields[0])))
+	case "/dynamic":
+		m.cmdDynamic(strings.TrimSpace(strings.TrimPrefix(val, fields[0])))
+		return m, nil
 	case "/workspace", "/work":
 		m.cmdWorkspace(strings.TrimSpace(strings.TrimPrefix(val, fields[0])))
 		return m, nil

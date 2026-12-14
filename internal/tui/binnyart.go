@@ -83,6 +83,7 @@ var crewColors = map[string]lipgloss.Color{
 	"trace":         lipgloss.Color("75"),  // blue
 	"hex":           lipgloss.Color("41"),  // green
 	"dex":           lipgloss.Color("203"), // red
+	"rig":           lipgloss.Color("37"),  // teal
 	agent.ParityID:  lipgloss.Color("220"), // yellow
 }
 

@@ -9,6 +9,7 @@ import (
 	"openbin.ai/binny/internal/app"
 	"openbin.ai/binny/internal/llm"
 	"openbin.ai/binny/internal/playbook"
+	"openbin.ai/binny/internal/skills"
 	"openbin.ai/binny/internal/tools"
 )
 
@@ -140,6 +141,11 @@ type StepResult struct {
 	Agent string
 }
 
+// skillPrompt is the active skills as a system-prompt block ("" when none).
+// It is read on every request, so /skill takes effect mid-run, for BINNY and
+// for crew members already at work.
+func (e *Engine) skillPrompt() string { return skills.Prompt(e.sess.Skills) }
+
 // NewEngine builds an engine for a session + investigation + tool registry.
 // Budgets are deliberately conservative for BYOK testing: ~120k tokens, 24
 // rounds, 4k output/turn. Raise them once you trust a run.
@@ -156,6 +162,7 @@ func NewEngine(sess *app.Session, inv *Investigation, reg *tools.Registry, provi
 		perTurnMax: 4096,
 		maxRounds:  24,
 	}
+	e.Runner.extra = e.skillPrompt
 	if sess.Provider != nil {
 		e.providerID = sess.Provider.ID
 		// A small window (local models) gets an earlier compaction point:

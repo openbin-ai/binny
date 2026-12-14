@@ -5,8 +5,9 @@
 //   - STATIC tier (default): tools READ the sample as data (readelf/objdump/
 //     python-on-bytes/binwalk). The sample is NEVER executed. This covers the
 //     whole config-extraction and firmware-carving cases.
-//   - DYNAMIC tier (opt-in): would EXECUTE the sample. Not enabled here; it
-//     belongs behind an explicit /danger flag and even more locked-down flags.
+//   - DYNAMIC tier (opt-in, see dynamic.go): runs the sample under an
+//     emulator (QEMU, Renode) with GDB attached, in a separate image and only
+//     after the analyst turns it on with /dynamic.
 //
 // Even STATIC runs in the container (parsing untrusted input is itself risky):
 // --network none, read-only sample mount, non-root, dropped caps,
@@ -143,6 +144,38 @@ type RunResult struct {
 // timeout <= 0 uses DefaultRunTimeout; it is capped at MaxRunTimeout. STATIC
 // tier: the sample is data, never executed by us — the model's scripts read it.
 func (s *Sandbox) Run(ctx context.Context, cmd string, timeout time.Duration) (*RunResult, error) {
+	return s.runContainer(ctx, containerSpec{
+		image:  Image,
+		mounts: []string{s.workDir + ":/work:rw", s.samplePath + ":/sample:ro"},
+		memory: "2g",
+	}, cmd, timeout)
+}
+
+// containerSpec is what differs between the tiers; every hardening flag is
+// shared (see runContainer).
+type containerSpec struct {
+	image  string
+	mounts []string // docker -v specs
+	memory string
+	env    []string // KEY=VALUE
+	// name, when set, names the container so a timeout or cancel can
+	// `docker kill` it. Killing the docker CLI alone leaves the container
+	// running — acceptable for a static script, not for an emulated sample.
+	name string
+	// tmpExec mounts /tmp executable. Renode unpacks its CPU cores there and
+	// dlopen()s them; everything else keeps the noexec default.
+	tmpExec bool
+	// The Android tier's extras; zero values keep the defaults below.
+	cpus    string   // --cpus (default 2)
+	devices []string // --device: host devices passed in (/dev/kvm)
+	groups  []string // --group-add: extra gids, so the non-root user can open them
+	volumes []string // anonymous volumes: disk-backed scratch that is deleted with the container
+}
+
+// runContainer runs cmd (via /bin/sh -c) in a hardened, offline, disposable
+// container: --network none, non-root, read-only rootfs, no capabilities,
+// no-new-privileges, and CPU/memory/pids limits.
+func (s *Sandbox) runContainer(ctx context.Context, spec containerSpec, cmd string, timeout time.Duration) (*RunResult, error) {
 	if timeout <= 0 {
 		timeout = DefaultRunTimeout
 	}
@@ -160,19 +193,46 @@ func (s *Sandbox) Run(ctx context.Context, cmd string, timeout time.Duration) (*
 		"--security-opt", "no-new-privileges",
 		"--cap-drop", "ALL",
 		"--pids-limit", "512",
-		"--memory", "2g",
-		"--cpus", "2",
-		"--tmpfs", "/tmp:rw,size=512m",
-		"-v", s.workDir + ":/work:rw",
-		"-v", s.samplePath + ":/sample:ro",
-		"-w", "/work",
-		Image,
-		"/bin/sh", "-c", cmd,
+		"--memory", spec.memory,
 	}
+	if spec.cpus != "" {
+		args = append(args, "--cpus", spec.cpus)
+	} else {
+		args = append(args, "--cpus", "2")
+	}
+	for _, d := range spec.devices {
+		args = append(args, "--device", d)
+	}
+	for _, g := range spec.groups {
+		args = append(args, "--group-add", g)
+	}
+	for _, v := range spec.volumes {
+		args = append(args, "-v", v)
+	}
+	if spec.tmpExec {
+		args = append(args, "--tmpfs", "/tmp:rw,exec,size=512m")
+	} else {
+		args = append(args, "--tmpfs", "/tmp:rw,size=512m")
+	}
+	if spec.name != "" {
+		args = append(args, "--name", spec.name, "--init")
+	}
+	for _, e := range spec.env {
+		args = append(args, "-e", e)
+	}
+	for _, m := range spec.mounts {
+		args = append(args, "-v", m)
+	}
+	args = append(args, "-w", "/work", spec.image, "/bin/sh", "-c", cmd)
+
 	c := exec.CommandContext(ctx, "docker", args...)
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
 	err := c.Run()
+	if spec.name != "" && ctx.Err() != nil {
+		// Timed out or cancelled: make sure the container itself is gone.
+		_ = exec.Command("docker", "kill", spec.name).Run()
+	}
 
 	res := &RunResult{Stdout: stdout.String(), Stderr: stderr.String()}
 	if ctx.Err() == context.DeadlineExceeded {

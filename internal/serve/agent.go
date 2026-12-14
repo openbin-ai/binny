@@ -425,7 +425,9 @@ func (s *server) agentTools() []llm.Tool {
 // runTool executes one tool call. record_finding is handled here (it feeds the
 // Findings drawer); in binary mode every other tool is dispatched to the real
 // internal/tools registry; otherwise the read-only tree tools run.
-func (s *server) runTool(ctx context.Context, name string, input json.RawMessage) (string, bool) {
+func (s *server) runTool(ctx context.Context, name string, input json.RawMessage) (out string, isErr bool) {
+	done := s.traceTool(ctx, name, input)
+	defer func() { done(out, isErr) }()
 	if name == "record_finding" {
 		if _, msg := s.checkFinding(input); msg != "" {
 			return msg, true
@@ -642,10 +644,12 @@ func (s *server) runAgentLoop(ctx context.Context, provider llm.Provider, req ll
 			}
 		}
 		var partial strings.Builder
+		modelDone := s.traceModel(ctx, req)
 		resp, err := provider.Stream(ctx, req, func(delta string) {
 			partial.WriteString(delta)
 			send(map[string]any{"type": "chunk", "text": delta})
 		})
+		modelDone(resp, err)
 		if err != nil {
 			if ctx.Err() != nil {
 				return stopTurn(req.Messages, partial.String(), send)
@@ -753,10 +757,12 @@ func (s *server) runAgentLoop(ctx context.Context, provider llm.Provider, req ll
 	req.Tools = nil
 	req.Messages = append(req.Messages, llm.UserText(stopWhy+" Stop using tools and give your conclusion now, based on what you've found so far."))
 	var partial strings.Builder
+	modelDone := s.traceModel(ctx, req)
 	resp, err := provider.Stream(ctx, req, func(delta string) {
 		partial.WriteString(delta)
 		send(map[string]any{"type": "chunk", "text": delta})
 	})
+	modelDone(resp, err)
 	if err != nil {
 		if ctx.Err() != nil {
 			return stopTurn(req.Messages, partial.String(), send)

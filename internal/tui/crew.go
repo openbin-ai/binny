@@ -229,7 +229,7 @@ func (m *Model) newMission(args []string) []line {
 		ms.Steps = append(ms.Steps, st)
 	}
 	if err := ms.Validate(agent.KnownRole); err != nil {
-		return []line{errLine(err.Error() + " — crew: siggy, twine, trace, hex, dex, parity")}
+		return []line{errLine(err.Error() + " — crew: siggy, twine, trace, hex, dex, rig, parity")}
 	}
 	if err := mission.Save(ms); err != nil {
 		return []line{errLine(err.Error())}

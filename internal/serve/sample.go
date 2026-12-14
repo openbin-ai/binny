@@ -79,12 +79,12 @@ func (s *server) sampleTools() *tools.Registry {
 			proj = &api.Project{ID: s.curPID, Name: s.curPName, Kind: kind}
 		}
 		reg := tools.NewRegistry()
-		agent.RegisterSampleTooling(reg, &app.Session{Project: proj, SamplePath: s.curSample}, s.curTB,
+		agent.RegisterSampleTooling(reg, &app.Session{Project: proj, SamplePath: s.curSample, Dynamic: s.curDyn}, s.curTB,
 			func(format string, args ...any) {
 				line := fmt.Sprintf(format, args...)
 				log.Printf("decompile_sample: %s", line)
 				s.emitProgress(line) // keep the chat's SSE stream alive during the minutes-long run
-			})
+			}, s.sampleTrace)
 		s.curXReg = reg
 	}
 	return s.curXReg
@@ -210,7 +210,8 @@ func (s *server) sampleContext() string {
 		return ""
 	}
 	if p := s.samplePath(); p != "" {
-		return fmt.Sprintf(" RAW SAMPLE: attached (%s). `run` executes static tooling (readelf, objdump, strings, xxd, python3, radare2, binwalk) against it at /sample in a no-network sandbox — the sample is data to read, never executed; write_file/read_artifact use the /work workspace. Use these when the analysis is missing something (strings, .rodata, an encrypted config) instead of saying it is unavailable.", filepath.Base(p))
+		out := fmt.Sprintf(" RAW SAMPLE: attached (%s). `run` executes static tooling (readelf, objdump, strings, xxd, python3, radare2, binwalk) against it at /sample in a no-network sandbox — the sample is data to read, never executed; write_file/read_artifact use the /work workspace. Use these when the analysis is missing something (strings, .rodata, an encrypted config) instead of saying it is unavailable.", filepath.Base(p))
+		return out + s.dynamicContext()
 	}
 	return " RAW SAMPLE: NOT attached, so run/write_file/read_artifact (and decompile_sample) fail until it is. You cannot open host paths yourself. When you need the raw bytes, ask the analyst to attach the file with the \"Attach sample\" button in the top bar, or by typing `/sample <path>` in the chat box (the app attaches it directly; a path mentioned in an ordinary message does nothing). Once attached, continue without asking again."
 }

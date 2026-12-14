@@ -20,7 +20,10 @@ import (
 type Runner struct {
 	role   *Role // nil = the captain
 	system string
-	reg    *tools.Registry
+	// extra, when set, is read on every round-trip and appended to system:
+	// what the analyst can change mid-run (the active skills, see /skill).
+	extra func() string
+	reg   *tools.Registry
 
 	messages []llm.Message
 
@@ -30,6 +33,16 @@ type Runner struct {
 	// context compaction (in-place elision of stale tool results)
 	compactThreshold int  // start compacting once message bytes exceed this
 	compactedOnce    bool // whether the one-time "compaction on" notice has fired
+}
+
+// systemNow is the system prompt for the next request.
+func (r *Runner) systemNow() string {
+	if r.extra != nil {
+		if x := strings.TrimSpace(r.extra()); x != "" {
+			return r.system + "\n\n" + x
+		}
+	}
+	return r.system
 }
 
 // agentID is the role id lines and findings are attributed to ("" = captain).
@@ -85,7 +98,7 @@ func (r *Runner) turn(ctx context.Context, o turnOpts) turnResult {
 
 	r.turns++
 	req := llm.Request{
-		System:    r.system,
+		System:    r.systemNow(),
 		Messages:  r.messages,
 		Tools:     r.reg.Defs(),
 		Model:     o.model,

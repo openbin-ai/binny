@@ -35,6 +35,7 @@ This is an internal design/build plan, not user docs.
 | **Trace** | Navigator — call paths, source→sink | function list, decompilation, `reachability` | compass | blue |
 | **Hex** | Engineer — crypto, config decryption, unpacking | raw data reads, sandbox `run`, artifacts | hex nut | green |
 | **Dex** | Android specialist (lead worker on APK projects) | manifest, code search, find usages | red Android devil | red |
+| **Rig** | Rigger — runs the sample under emulation (BIN needs `/dynamic on`, APK needs `/dynamic android`) | decompilation, data reads, static `run`, `emulate` (QEMU / Renode + GDB), `frida` (Android guest + Frida) | pulley block and hook | teal |
 | **Parity** | Skeptic — verifies findings before the report | read tools only; can confirm/downgrade/reject | light bulb (lit/dark) | yellow |
 
 Art lives in `internal/serve/web/crew/` (embedded + served). Avatars read down
@@ -136,8 +137,13 @@ type Step struct {
   Extractor* (Hex, Parity), *IOC Sweep* (Twine, Parity).
 - **Coverage check** at save + run: warn when selected objectives have no owner
   in the crew; unowned objectives fall back to BINNY or report as uncovered.
-- **Can't-run steps** (Dex on a native binary; Hex with no sample/Docker) skip
-  with a visible reason; they never fail the run.
+- **Can't-run steps** (Dex on a native binary; Hex with no sample/Docker; Rig
+  while dynamic analysis is off) skip with a visible reason; they never fail
+  the run.
+- **Rig is never auto-assembled.** Running the sample is opt-in twice over: the
+  analyst turns it on (`/dynamic on`, or `/dynamic android` for an APK) and puts Rig on the mission
+  (`/mission new Proof trace rig parity`), dispatches it, or asks `@rig`
+  directly. See DESKTOP.md §7.
 
 ### 3.5 Tasking
 - Three levels: mission tasking (all), crew tasking (one card), standalone

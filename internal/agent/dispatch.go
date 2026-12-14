@@ -463,6 +463,7 @@ func (e *Engine) launch(st mission.Step, stepNo int, parallel, interim bool) (*c
 	cr.budget = e.shareFor(st, 1)
 	cr.Runner = &Runner{
 		role:             &role,
+		extra:            e.skillPrompt,
 		system:           crewSystem(e.system, role),
 		reg:              view,
 		messages:         []llm.Message{llm.UserText(kickoff)},
@@ -731,7 +732,7 @@ func (e *Engine) captainReview(ctx context.Context) ([]Line, error) {
 
 	e.rounds++
 	resp, err := e.provider.Stream(ctx, llm.Request{
-		System:   e.system,
+		System:   e.systemNow(),
 		Messages: []llm.Message{llm.UserText(b.String())},
 		Tools: []llm.Tool{tools.Def("dispatch_crew",
 			"Add one more step to the mission: send a crew member back out with a precise tasking.",

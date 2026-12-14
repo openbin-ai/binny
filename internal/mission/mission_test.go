@@ -7,7 +7,7 @@ import (
 
 func known(id string) bool {
 	switch id {
-	case "siggy", "twine", "trace", "hex", "dex", "parity":
+	case "siggy", "twine", "trace", "hex", "dex", "rig", "parity":
 		return true
 	}
 	return false

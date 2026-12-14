@@ -66,11 +66,12 @@ func (s *server) handleCrew(w http.ResponseWriter, r *http.Request) {
 		Task    string   `json:"defaultTask,omitempty"`
 		Kinds   []string `json:"kinds,omitempty"`
 		Sandbox bool     `json:"needsSample,omitempty"`
+		Dynamic bool     `json:"needsDynamic,omitempty"`
 	}
 	var out []roleDTO
 	for _, ro := range agent.Lineup() {
 		d := roleDTO{ID: ro.ID, Name: ro.Name, Title: ro.Title, Avatar: ro.Avatar, Accent: ro.Accent,
-			Owns: ro.Owns, Task: ro.DefaultTask, Sandbox: ro.NeedsSandbox}
+			Owns: ro.Owns, Task: ro.DefaultTask, Sandbox: ro.NeedsSandbox, Dynamic: ro.NeedsDynamic}
 		for _, k := range ro.Kinds {
 			d.Kinds = append(d.Kinds, string(k))
 		}
@@ -239,6 +240,7 @@ func (s *server) targetKind() api.ProjectKind {
 // investigation mirrors what the crew pinned so findings get stable ids,
 // provenance and verdicts, and holds the shared notebook.
 type missionRun struct {
+	trace  func(ev map[string]any) // mirrors step events into the Console (console.go)
 	id     string
 	m      *mission.Mission
 	mode   app.Mode
@@ -267,6 +269,9 @@ type missionRun struct {
 // send writes one event to whichever stream is attached. Crew members in a
 // parallel group share the stream, so it is serialized here.
 func (r *missionRun) send(ev map[string]any) {
+	if r.trace != nil {
+		r.trace(ev)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.emit != nil {
@@ -437,6 +442,7 @@ func (s *server) newMissionRun(req missionRequest) (*missionRun, error) {
 		id: "m" + hex.EncodeToString(buf), m: m, mode: mode, kind: kind,
 		target: s.targetName(), intel: strings.TrimSpace(req.Intel),
 		inv: agent.NewInvestigation(), accum: &findingsAccum{},
+		trace: s.traceMission,
 	}
 	run.crew = agent.NewCrewTools(run.inv, func(f agent.Finding) {
 		run.send(map[string]any{"type": "verdict", "id": f.ID, "verdict": f.Verdict, "severity": f.Severity,
@@ -649,6 +655,12 @@ func (s *server) cantRun(role agent.Role, kind api.ProjectKind, toolCount int) s
 			return fmt.Sprintf("this is a %s target, and Dex only works Android APKs", kind)
 		}
 		return fmt.Sprintf("%s doesn't work %s targets", role.Name, kind)
+	}
+	if role.NeedsDynamic && kind == api.KindAPK && s.dynamic() != app.DynamicAndroid {
+		return "Android dynamic analysis is off — it runs the APK in an Android guest with Frida attached, so turn it on first: type /dynamic android"
+	}
+	if role.NeedsDynamic && s.dynamic() == app.DynamicOff {
+		return "dynamic analysis is off — it runs the sample under an emulator, so turn it on first: type /dynamic on"
 	}
 	if role.NeedsSandbox && s.samplePath() == "" {
 		return "no raw sample attached — use Attach sample, then try again"
@@ -892,7 +904,9 @@ func (s *server) runStep(ctx context.Context, run *missionRun, env runEnv, role 
 				return fmt.Sprintf("%s isn't one of your tools on this mission. If the task needs it, say so in your debrief.", name), true, true
 			}
 			if run.crew.Has(name) {
+				done := s.traceTool(ctx, name, input)
 				out, isErr := run.crew.Run(ctx, name, input)
+				done(out, isErr)
 				return out, isErr, true
 			}
 			return "", false, false
@@ -920,14 +934,17 @@ func (s *server) captainReview(ctx context.Context, run *missionRun, env runEnv)
 		fmt.Fprintf(&b, "- %s — %s\n", ro.ID, ro.Title)
 	}
 	fmt.Fprintf(&b, "\nIf a specific gap is worth more work, call dispatch_crew (at most %d times) with the crew member and a precise tasking. If the crew's work is enough for the report, reply without calling it.\n", missionMaxAdded)
-	resp, err := env.provider.Stream(ctx, llm.Request{
+	reviewReq := llm.Request{
 		System: env.system, Messages: []llm.Message{llm.UserText(b.String())}, Model: env.model, MaxTokens: env.maxTok,
 		Tools: []llm.Tool{tools.Def("dispatch_crew", "Add one more step to the mission: send a crew member back out with a precise tasking.",
 			tools.Obj(map[string]any{
 				"role":    tools.StrProp("crew member id, e.g. trace, hex, twine"),
 				"tasking": tools.StrProp("exactly what to establish, and where to start"),
 			}, "role", "tasking"))},
-	}, nil)
+	}
+	modelDone := s.traceModel(ctx, reviewReq)
+	resp, err := env.provider.Stream(ctx, reviewReq, nil)
+	modelDone(resp, err)
 	if err != nil {
 		run.reviewed = false
 		return err.Error()

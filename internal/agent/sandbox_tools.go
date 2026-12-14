@@ -21,7 +21,7 @@ import (
 // paid capability: BINNY writes an extraction script, runs it against the real
 // sample, iterates on failure, validates, and folds the decrypted config + IOCs
 // into the report.
-func registerSandboxTools(reg *tools.Registry, inv *Investigation, sess *app.Session) *sandboxHolder {
+func registerSandboxTools(reg *tools.Registry, inv *Investigation, sess *app.Session, trace TraceFunc) *sandboxHolder {
 	sb := &sandboxHolder{sess: sess}
 
 	reg.Add(&tools.Tool{
@@ -68,10 +68,24 @@ func registerSandboxTools(reg *tools.Registry, inv *Investigation, sess *app.Ses
 			if err != nil {
 				return "", err
 			}
+			trace.emit("sandbox", "$ ", a.Cmd)
+			start := time.Now()
 			res, err := s.Run(ctx, a.Cmd, time.Duration(a.TimeoutSec)*time.Second)
 			if err != nil {
+				trace.emit("sandbox", "", "failed: "+err.Error())
 				return "", err
 			}
+			if res.Stdout != "" {
+				trace.emit("sandbox", "", res.Stdout)
+			}
+			if res.Stderr != "" {
+				trace.emit("sandbox", "stderr: ", res.Stderr)
+			}
+			status := fmt.Sprintf("exit=%d in %s", res.ExitCode, time.Since(start).Round(10*time.Millisecond))
+			if res.TimedOut {
+				status += " (TIMED OUT)"
+			}
+			trace.emit("sandbox", "", status)
 			return formatRun(res), nil
 		},
 	})

@@ -86,6 +86,36 @@
 
   /* layout */
   main{flex:1;display:flex;min-height:0}
+  /* console dock: the backend's log, under the workspace */
+  #consoleDock{position:relative;display:none;flex:none;height:240px;min-height:90px;flex-direction:column;border-top:1px solid var(--border);background:var(--bg)} /* taste-skill-ignore: app-screen panel separator */
+  #consoleDock.open{display:flex}
+  #consoleDock .rsz{position:absolute;left:0;right:0;top:-3px;height:7px;cursor:row-resize;z-index:6}
+  #consoleDock .rsz:hover,#consoleDock .rsz.drag{background:var(--accent)}
+  .conhead{display:flex;align-items:center;gap:6px;padding:5px 10px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap} /* taste-skill-ignore: app-screen panel separator */
+  .conhead b{font-size:12px;font-weight:600;color:var(--muted);margin-right:4px}
+  .conhead button{padding:2px 8px;font-size:11px}
+  .conhead label{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:4px;cursor:pointer}
+  .conhead .grow{flex:1}
+  .conhead .constat{font-size:11px;color:var(--muted)}
+  #consoleOut{flex:1;min-height:0;overflow:auto;padding:6px 0;font-family:var(--mono);font-size:12px;line-height:1.5} /* taste-skill-ignore: log output is code */
+  #consoleOut .empty{padding:6px 12px;color:var(--muted);font-family:var(--sans)}
+  .cl{display:flex;gap:8px;padding:0 12px;white-space:pre-wrap;word-break:break-word}
+  .cl:hover{background:var(--panel)}
+  .cl .ct{flex:none;color:var(--muted);opacity:.7}
+  .cl .cs{flex:none;width:58px;color:var(--muted)}
+  .cl .cx{flex:1;min-width:0}
+  .cl .cw{color:var(--muted)}
+  .cl[data-src=model] .cs{color:#a78bfa} .cl[data-src=tool] .cs{color:#60a5fa} .cl[data-src=sandbox] .cs{color:#34d399}
+  .cl[data-src=emu] .cs{color:#2dd4bf} .cl[data-src=mission] .cs{color:var(--accent)}
+  .cl.warn .cx{color:var(--warn)} .cl.error .cx{color:var(--err)} .cl.debug .cx{color:var(--muted)}
+  :root[data-theme="light"] .cl[data-src=model] .cs{color:#7c3aed} :root[data-theme="light"] .cl[data-src=tool] .cs{color:#2563eb}
+  :root[data-theme="light"] .cl[data-src=sandbox] .cs{color:#047857} :root[data-theme="light"] .cl[data-src=emu] .cs{color:#0f766e}
+  :root[data-theme="light"] .cl[data-src=mission] .cs,:root[data-theme="light"] .cl.warn .cx{color:#b45309}
+  :root[data-theme="light"] .cl.error .cx{color:#b91c1c}
+  #consoleOut:not(.verbose) .cl.debug{display:none}
+  #consoleOut.f-server .cl:not([data-src=server]),#consoleOut.f-model .cl:not([data-src=model]),#consoleOut.f-tool .cl:not([data-src=tool]),
+  #consoleOut.f-sandbox .cl:not([data-src=sandbox]),#consoleOut.f-emu .cl:not([data-src=emu]),#consoleOut.f-mission .cl:not([data-src=mission]){display:none}
+  #conBadge{margin-left:5px;font-size:11px;color:var(--err)}
   .drawer{position:relative;width:300px;flex:none;border-right:1px solid var(--border);background:var(--panel);display:none;flex-direction:column;min-height:0} /* taste-skill-ignore: app-screen panel separator */
   .drawer.open{display:flex}
   #codeDrawer{width:520px;border-right:0;border-left:1px solid var(--border)} /* taste-skill-ignore: app-screen panel separator */
@@ -396,6 +426,7 @@
   <button id="tFindings">Findings<span id="findCount"></span></button>
   <button id="tArtifacts">Artifacts<span id="artCount"></span></button>
   <button id="tReport">Report</button>
+  <button id="tConsole" title="Console: what the backend is doing — model calls, tool calls, sandbox and emulator output (Ctrl+`)">Console<span id="conBadge"></span></button>
   <button id="tTheme" title="theme">◐</button>
 </header>
 
@@ -468,6 +499,24 @@
     <div class="codewrap"><pre class="code" id="report" style="padding:12px;white-space:pre-wrap"></pre></div>
   </aside>
 </main>
+
+<section id="consoleDock" aria-label="Console">
+  <div class="rsz" id="conResize"></div>
+  <div class="conhead">
+    <b>Console</b>
+    <span class="seg" id="conFilter">
+      <button data-f="" class="on">All</button><button data-f="mission">Mission</button><button data-f="model">Model</button><button data-f="tool">Tools</button><button data-f="sandbox">Sandbox</button><button data-f="emu">Emulator</button><button data-f="server">Server</button>
+    </span>
+    <label title="Also show tool results (the text each tool returned)"><input type="checkbox" id="conVerbose"> Verbose</label>
+    <span class="constat" id="conStat"></span>
+    <div class="grow"></div>
+    <button id="conFollow" style="display:none" title="Jump to the newest line and keep following">Follow ↓</button>
+    <button id="conCopy" title="Copy the lines shown">Copy</button>
+    <button id="conClear" title="Clear the console">Clear</button>
+    <button id="conClose" title="Close (Ctrl+`)">Close</button>
+  </div>
+  <div id="consoleOut"><div class="empty">Nothing yet. Model calls, tool calls, sandbox commands and emulator runs show up here as they happen.</div></div>
+</section>
 
 <div class="overlay" id="cloudModal">
   <div class="modal">
@@ -682,6 +731,102 @@ async function compactChat(){
   setCompactNote("Compacted "+before+" messages."); $("#settingsMenu").hidden=true;
   saveConvo();
 }
+/* ---- console dock: the backend's log, live ---- */
+const con = {es:null, boot:"", last:0, follow:true, errs:0, max:5000, filter:"", connected:false};
+function conOpen(){ return $("#consoleDock").classList.contains("open"); }
+function conToggle(force){
+  const open = force==null ? !conOpen() : force;
+  $("#consoleDock").classList.toggle("open", open); $("#tConsole").classList.toggle("on", open);
+  try{ localStorage.setItem("binny.console.open", open ? "1" : ""); }catch{}
+  if(open){ con.errs = 0; $("#conBadge").textContent = ""; if(con.follow) conBottom(); }
+}
+function conBottom(){ const o = $("#consoleOut"); o.scrollTop = o.scrollHeight; }
+function conStat(){
+  const n = $("#consoleOut").querySelectorAll(".cl").length;
+  $("#conStat").textContent = (con.connected ? "" : "reconnecting… · ")+n+" line"+(n===1 ? "" : "s");
+}
+function conLine(l){
+  const o = $("#consoleOut");
+  const first = o.querySelector(".empty"); if(first) first.remove();
+  const row = mk("div","cl "+(l.lvl||"info")); row.dataset.src = l.src||"server";
+  row.appendChild(mk("span","ct",l.t||"")); row.appendChild(mk("span","cs",l.src||""));
+  const x = mk("span","cx");
+  if(l.who) x.appendChild(mk("span","cw","["+crewOf(l.who).name+"] "));
+  x.appendChild(document.createTextNode(l.text||"")); row.appendChild(x);
+  o.appendChild(row);
+  while(o.childElementCount > con.max) o.firstElementChild.remove();
+  if(l.lvl==="error" && !conOpen()){ con.errs++; $("#conBadge").textContent = " "+con.errs; }
+}
+function conConnect(){
+  if(con.es) con.es.close();
+  const es = con.es = new EventSource("/api/console?since="+con.last+"&boot="+encodeURIComponent(con.boot));
+  let pending = [], raf = 0;
+  const flush = ()=>{
+    raf = 0; const batch = pending; pending = [];
+    batch.forEach(conLine); conStat();
+    if(con.follow && conOpen()) conBottom();
+  };
+  es.onopen = ()=>{ con.connected = true; conStat(); };
+  es.onmessage = e=>{
+    let l; try{ l = JSON.parse(e.data); }catch{ return; }
+    if(l.hello){
+      if(con.boot && con.boot!==l.boot){ con.last = 0; pending.push({src:"server", lvl:"warn", t:"", text:"— the backend restarted —"}); }
+      con.boot = l.boot; return;
+    }
+    if(l.seq <= con.last) return; // already shown (a reconnect replays)
+    con.last = l.seq; pending.push(l);
+    if(!raf) raf = requestAnimationFrame(flush);
+  };
+  // EventSource reconnects by itself with the URL it was opened with; reopen it
+  // ourselves so the next connection asks only for what we have not seen.
+  es.onerror = ()=>{ con.connected = false; conStat(); es.close(); if(con.es===es){ con.es = null; setTimeout(conConnect, 1500); } };
+}
+function setupConsole(){
+  const dock = $("#consoleDock"), out = $("#consoleOut");
+  try{ const h = localStorage.getItem("binny.console.h"); if(h) dock.style.height = h+"px"; }catch{}
+  try{ if(localStorage.getItem("binny.console.verbose")){ $("#conVerbose").checked = true; out.classList.add("verbose"); } }catch{}
+  $("#tConsole").onclick = ()=>conToggle();
+  $("#conClose").onclick = ()=>conToggle(false);
+  $("#conClear").onclick = async ()=>{
+    try{ await fetch("/api/console", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"clear"})}); }catch{}
+    out.innerHTML = '<div class="empty">Cleared.</div>'; conStat();
+  };
+  $("#conCopy").onclick = async ()=>{
+    const text = [...out.querySelectorAll(".cl")].filter(r=>r.offsetParent!==null).map(r=>r.children[0].textContent+" "+r.children[1].textContent.padEnd(8)+r.children[2].textContent).join("\n");
+    try{ await navigator.clipboard.writeText(text); $("#conCopy").textContent = "Copied"; }catch{ $("#conCopy").textContent = "Copy failed"; }
+    setTimeout(()=>{ $("#conCopy").textContent = "Copy"; }, 1200);
+  };
+  $("#conVerbose").onchange = e=>{
+    out.classList.toggle("verbose", e.target.checked);
+    try{ localStorage.setItem("binny.console.verbose", e.target.checked ? "1" : ""); }catch{}
+    if(con.follow) conBottom();
+  };
+  $("#conFilter").addEventListener("click", e=>{
+    const b = e.target.closest("button"); if(!b) return;
+    [...$("#conFilter").children].forEach(x=>x.classList.toggle("on", x===b));
+    if(con.filter) out.classList.remove("f-"+con.filter);
+    con.filter = b.dataset.f; if(con.filter) out.classList.add("f-"+con.filter);
+    if(con.follow) conBottom();
+  });
+  // Following stops when the analyst scrolls up to read, and resumes at the bottom.
+  out.addEventListener("scroll", ()=>{
+    con.follow = out.scrollHeight - out.scrollTop - out.clientHeight < 24;
+    $("#conFollow").style.display = con.follow ? "none" : "";
+  });
+  $("#conFollow").onclick = ()=>{ con.follow = true; $("#conFollow").style.display = "none"; conBottom(); };
+  const rz = $("#conResize");
+  rz.addEventListener("pointerdown", e=>{
+    e.preventDefault(); rz.classList.add("drag");
+    const sy = e.clientY, sh = dock.offsetHeight;
+    const mv = ev=>{ dock.style.height = Math.max(90, Math.min(window.innerHeight-220, sh+(sy-ev.clientY)))+"px"; };
+    const up = ()=>{ rz.classList.remove("drag"); document.removeEventListener("pointermove",mv); document.removeEventListener("pointerup",up); try{ localStorage.setItem("binny.console.h", dock.offsetHeight); }catch{} };
+    document.addEventListener("pointermove",mv); document.addEventListener("pointerup",up);
+  });
+  document.addEventListener("keydown", e=>{ if((e.ctrlKey||e.metaKey) && e.key==="`"){ e.preventDefault(); conToggle(); } });
+  try{ if(localStorage.getItem("binny.console.open")) conToggle(true); }catch{}
+  conConnect();
+}
+
 function toggle(drawer, btn){ $(drawer).classList.toggle("open"); $(btn).classList.toggle("on", $(drawer).classList.contains("open")); }
 
 /* ---- API keys (BYOK, no account needed) ---- */
@@ -2336,6 +2481,9 @@ const CMDS = [
   {n:"/draft",       d:"open the draft report", busy:true},
   {n:"/save",        d:"push the draft to the project report (DRAFT — review first)", busy:true},
   {n:"/sample",      a:"[path]", d:"attach the raw sample (a path on this machine, or pick a file)"},
+  {n:"/console",     d:"show or hide the Console — the backend's live log (Ctrl+`)", busy:true},
+  {n:"/skill",       a:"[name|off [name]]", d:"use an agent skill installed on this machine (SKILL.md) — no argument lists them", busy:true},
+  {n:"/dynamic",     a:"on|user|android|off", d:"let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida — off by default"},
   {n:"/open",        d:"open a local file to analyze — a binary or an APK"},
   {n:"/project",     d:"sign in / open one of your cloud projects"},
   {n:"/mode",        a:"malware|vuln", d:"switch the analysis lens"},
@@ -2453,6 +2601,50 @@ async function runSlash(line){
     case "/draft": $("#report").textContent = buildReport(); openDrawer("#reportDrawer","#tReport"); break;
     case "/save": saveReport(); break;
     case "/sample": arg ? attachSample(arg) : $("#sampleInput").click(); break;
+    case "/console": conToggle(); break;
+    case "/skill": case "/skills": {
+      try{
+        const off = args[0] && ["off","clear","none"].includes(args[0].toLowerCase());
+        const on = args[0] && args[0].toLowerCase()==="on";
+        const target = (off || on ? args.slice(1) : args).join(" ");
+        let body = null;
+        if(off) body = target ? {name:target, on:false} : {clear:true};
+        else if(target) body = {name:target, on:true};
+        const res = await fetch("/api/skills", body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : undefined);
+        const j = await res.json().catch(()=>({}));
+        if(!res.ok){ say(name, j.error || ("Couldn't change skills ("+res.status+").")); break; }
+        const esc = t => String(t||"").replace(/[|\\`*_<>\[\]]/g, m=>"\\"+m);
+        if(body){
+          const c = j.changed;
+          const active = (j.active||[]).length ? "Skills on: "+j.active.map(n=>"**"+esc(n)+"**").join(", ")+"." : "No skills are on.";
+          if(!c) say(name, "All skills switched off.");
+          else if(c.on) say(name, "Skill **"+esc(c.name)+"** is on — BINNY and the crew follow it from the next message (about "+c.tokens+" tokens per request)."
+            +(c.truncated ? " It is long, so only the first part is used." : "")+"\n\n`"+c.path+"`\n\n"+active+" `/skill off "+c.name+"` switches it off.");
+          else say(name, "Skill **"+esc(c.name)+"** is off. "+active);
+          break;
+        }
+        const list = j.skills||[];
+        if(!list.length){ say(name, "No skills found on this machine. A skill is a folder holding a `SKILL.md`; BINNY looks in `.claude/skills` and `.agents/skills` where it was started, `~/.config/binny/skills`, `~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and Claude Code plugins."); break; }
+        const cut = t => { t = String(t||""); return t.length>110 ? t.slice(0,110)+"…" : t; };
+        say(name, "**Skills installed on this machine** ("+list.length+"). `/skill <name>` switches one on for BINNY and the crew; `/skill off` switches them all off.\n\n"
+          +"| | Skill | What it is for | From |\n|---|---|---|---|\n"
+          +list.map(k=>"| "+(k.active?"●":"")+" | `"+k.name+"` | "+esc(cut(k.description))+" | "+esc(k.source)+" |").join("\n"));
+      }catch(e){ say(name, String(e)); }
+      break;
+    }
+    case "/dynamic": {
+      try{
+        const res = await fetch("/api/dynamic", arg ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({level:args[0]})} : undefined);
+        const j = await res.json().catch(()=>({}));
+        if(!res.ok){ say(name, j.error || ("Couldn't change dynamic analysis ("+res.status+").")); break; }
+        say(name, "Dynamic analysis: **"+j.label+"**."
+          +(j.on ? "" : "\n\n`/dynamic on` lets Rig run the sample under qemu-system and Renode with GDB attached — offline, in its own container. `/dynamic user` also allows qemu-user, where only the container separates the sample from this machine's kernel. For an APK, `/dynamic android` lets Rig run it in an Android guest (a KVM virtual machine) with Frida attached.")
+          +(j.on ? "\n\nOpen the **Console** (top bar, or `/console`) to watch each run live: the GDB transcript and the emulator's output (or, for an APK, what the Frida script reports) as they are written." : "")
+          +(j.needsSample ? "\n\nNo raw sample is attached yet — attach it so there is something to run." : "")
+          +(j.warning ? "\n\n"+j.warning : ""));
+      }catch(e){ say(name, String(e)); }
+      break;
+    }
     case "/open": $("#apkInput").click(); break;
     case "/project": $("#cloudBtn").click(); break;
     case "/mode": {
@@ -2563,6 +2755,7 @@ function acceptMenu(run){
 /* ---- boot ---- */
 EMPTY_HTML = $("#convo").innerHTML; // capture before any message replaces it
 setupResizers();
+setupConsole();
 renderFocus(); loadModels(); loadTree(); loadAuth(); loadBinaryPanel(); loadProject();
 // The crew first, then the saved conversation — its findings name who found them.
 loadCrew().then(()=>{ restoreLast(); loadMissions(); });

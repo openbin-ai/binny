@@ -141,7 +141,7 @@ func RestoreEngine(sess *app.Session, client *api.Client, st EngineState) (*Engi
 	tb := tools.NewToolbox(client, sess.Project)
 	tb.RegisterRead(reg)
 	registerOutputTools(reg, inv, client, sess.Project, sess.Mode)
-	registerExtractionTools(reg, inv, sess)
+	registerExtractionTools(reg, inv, sess, nil)
 	registerSampleTools(reg, sess, tb)
 	if st.Sample != nil {
 		// The interrupted session was looking at an extra sample — re-point
@@ -224,7 +224,7 @@ func (e *Engine) restoreMission(st EngineState) {
 		}
 		e.active = append(e.active, &crewRun{
 			Runner: &Runner{
-				role: &role, system: crewSystem(e.system, role), reg: view,
+				role: &role, system: crewSystem(e.system, role), extra: e.skillPrompt, reg: view,
 				messages: c.Messages, used: c.Used, turns: c.Turns,
 				compactThreshold: e.compactThreshold,
 			},

@@ -31,7 +31,7 @@ func Build(sess *app.Session, client *api.Client) (*Engine, *Investigation, erro
 		}
 	}
 	registerOutputTools(reg, inv, client, sess.Project, sess.Mode)
-	registerExtractionTools(reg, inv, sess)
+	registerExtractionTools(reg, inv, sess, nil)
 	registerSampleTools(reg, sess, tb)
 	if sess.Sample != nil {
 		// Analyst picked an extra sample before starting (/switch) — load it

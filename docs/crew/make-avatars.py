@@ -44,7 +44,7 @@ def fit(im):
     sq.paste(im, ((sq.width - im.width) // 2, (sq.height - im.height) // 2))
     return sq.resize((SIZE, SIZE), Image.LANCZOS)
 
-for name in ["dex", "hex", "parity", "parity-dark", "siggy", "trace", "twine"]:
+for name in ["dex", "hex", "parity", "parity-dark", "rig", "siggy", "trace", "twine"]:
     im = Image.open(f"{SRC}/{name}.png")
     if im.mode != "RGBA":
         im = cut_checkerboard(im)

@@ -58,6 +58,9 @@ type Role struct {
 	// NeedsSandbox marks a role whose work needs the raw sample in the
 	// extraction sandbox (Hex).
 	NeedsSandbox bool
+	// NeedsDynamic marks a role that RUNS the sample under an emulator (Rig):
+	// it needs the sandbox and the analyst's /dynamic opt-in.
+	NeedsDynamic bool
 }
 
 // Captain is BINNY's own card: not dispatchable as a specialist, but shown in
@@ -163,6 +166,37 @@ var crew = []Role{
 		Owns:        []string{"*"},
 		DefaultTask: "Map the app from its manifest: entry components, permissions that matter, and what each exported or auto-started component does. Then follow the most suspicious one to what it reaches.",
 		Kinds:       []api.ProjectKind{api.KindAPK},
+	},
+	{
+		ID: "rig", Name: "Rig", Title: "Rigger — runs it under emulation (QEMU, Renode, GDB; Android + Frida)",
+		Avatar: "crew/rig.png", Accent: "#14B8A6",
+		Tools: []string{"get_metadata", "list_functions", "get_function", "xrefs", "get_imports", "get_exports", "get_strings",
+			"get_data_symbols", "read_data", "search", "list_files", "read_file",
+			"write_file", "run", "read_artifact", EmulateToolName, FridaToolName, "add_ioc"},
+		SystemAdd: "You are RIG, the crew's rigger. The rest of the crew reads the sample; you RUN it — under an emulator, with GDB attached, offline — " +
+			"to turn what they inferred into what was observed. Your tool is `emulate`: one scripted run per call, cold start every time. " +
+			"Work like an experimenter: (1) take ONE claim from the findings or your tasking and state what would prove or refute it " +
+			"(\"the handler at 0x8001a2c is reached with r1 = the attacker's length\", \"the buffer at 0x20000400 holds the decrypted config after 0x8003f10 returns\"); " +
+			"(2) pick the backend — qemu-user for a Linux program, qemu-system for a kernel or whole firmware image, renode for bare-metal MCU firmware — " +
+			"using get_metadata for the architecture and load base; (3) write the GDB script with a breakpoint at the address static analysis gave you, " +
+			"so the run stops where the answer is; (4) read the transcript and say plainly what it showed. " +
+			"A run that did not reach the breakpoint proves nothing either way — say so, do not read meaning into silence. " +
+			"Emulation is not the real device: missing peripherals, a wrong memory map or a stubbed syscall can change behaviour, " +
+			"so name the emulator and machine in every finding and note what was not modelled. " +
+			"`run` is the STATIC sandbox (carve a firmware root with binwalk for a sysroot, build an input file with python3); it never executes the sample — only `emulate` does. " +
+			"Evidence for a finding is the run directory (dyn/run-NNN) plus the address you stopped at. " +
+			"ON AN APK your tool is `frida` instead, and the same discipline applies: one claim per run " +
+			"(\"decrypt() returns the C2 URL\", \"the receiver sends an SMS when BOOT_COMPLETED arrives\"), a hook on the exact class and method " +
+			"the decompiled code names, and the trigger that reaches it in `inputs` — start the component or send the broadcast, don't wait for it to happen. " +
+			"Use a first run with `ui` to see the screen before you tap. The guest is offline and is an emulator, so an app that checks for either may behave differently: " +
+			"hook the check, and say in the finding that you did. Evidence there is the run directory plus the hooked method and what it returned.",
+		Voice: "You are the rigger: hands-on, brisk, practical, happiest when something is actually running. You talk about rigging it up, " +
+			"letting it run, hauling it in at a breakpoint — and you are the first to say when the rig, not the sample, is why a run failed.",
+		Blurb:        "rigger. Runs the sample — a binary under QEMU or Renode with GDB attached, an APK in an Android guest with Frida — to prove or refute what the crew inferred statically. Only sails when the analyst has turned dynamic analysis on.",
+		DefaultTask:  "Take the most important claim the crew has recorded that only a run can settle (a path that is reached, a value that is decrypted at runtime, a crash on crafted input), reproduce it under emulation with a breakpoint at the address in question (on an APK: with a Frida hook on the method in question), and record what the run showed — with the run directory as evidence — or that emulation could not reach it and why.",
+		Kinds:        []api.ProjectKind{api.KindBIN, api.KindAPK},
+		NeedsSandbox: true,
+		NeedsDynamic: true,
 	},
 	{
 		ID: ParityID, Name: "Parity", Title: "Skeptic — verifies findings before the report",
@@ -375,6 +409,11 @@ func cantRun(role Role, sess *app.Session, view *tools.Registry) string {
 			return fmt.Sprintf("this is a %s project, and Dex only works Android APKs", kind)
 		}
 		return fmt.Sprintf("%s doesn't work %s projects", role.Name, kind)
+	}
+	if role.NeedsDynamic {
+		if why := dynamicOffFor(sess); why != "" {
+			return why
+		}
 	}
 	if role.NeedsSandbox {
 		if ok, why := sandboxReady(sess); !ok {
@@ -641,3 +680,7 @@ func CoverageWarning(m *mission.Mission, mode app.Mode, kind api.ProjectKind) st
 	}
 	return "No crew member on this mission owns: " + strings.Join(gaps, ", ") + ". They will be reported as uncovered."
 }
+
+// ActorID returns the crew member a tool context belongs to ("" = the
+// captain's own turn), for hosts that label activity by who caused it.
+func ActorID(ctx context.Context) string { return actorFrom(ctx).role }

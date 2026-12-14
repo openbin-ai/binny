@@ -140,6 +140,16 @@ func ExperienceDir() (string, error) {
 	return filepath.Join(dir, "binny", "experience"), nil
 }
 
+// SkillsDir returns ~/.config/binny/skills — skills installed for BINNY alone,
+// one folder each holding a SKILL.md (see internal/skills).
+func SkillsDir() (string, error) {
+	dir, err := xdgConfigHome()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "binny", "skills"), nil
+}
+
 func xdgConfigHome() (string, error) {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return xdg, nil

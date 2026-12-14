@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"openbin.ai/binny/internal/agent"
+	"openbin.ai/binny/internal/api"
+	"openbin.ai/binny/internal/app"
 	"openbin.ai/binny/internal/llm"
 	"openbin.ai/binny/internal/mission"
 )
@@ -236,7 +238,7 @@ func TestCrewAndMissionEndpoints(t *testing.T) {
 
 	_, crew := do(http.MethodGet, "/api/crew", "")
 	lineup := crew["crew"].([]any)
-	if len(lineup) != 7 || lineup[0].(map[string]any)["id"] != "binny" {
+	if len(lineup) != 8 || lineup[0].(map[string]any)["id"] != "binny" {
 		t.Fatalf("lineup: %+v", lineup)
 	}
 	for _, c := range lineup {
@@ -249,6 +251,28 @@ func TestCrewAndMissionEndpoints(t *testing.T) {
 		if m["id"] == "hex" && m["avatar"] != "crew/hex.png" {
 			t.Errorf("Hex avatar = %q", m["avatar"])
 		}
+	}
+
+	// Dynamic analysis is off until the analyst turns it on, and an unknown
+	// level is refused.
+	if _, out := do(http.MethodGet, "/api/dynamic", ""); out["on"] != false {
+		t.Errorf("dynamic analysis must start off: %v", out)
+	}
+	if code, _ := do(http.MethodPost, "/api/dynamic", `{"level":"native"}`); code != 400 {
+		t.Errorf("an unknown dynamic level must be refused, got %d", code)
+	}
+	if rig, _ := agent.RoleByID("rig"); !strings.Contains(s.cantRun(rig, api.KindBIN, 3), "dynamic analysis is off") {
+		t.Errorf("Rig must sit out while dynamic analysis is off")
+	}
+	if code, out := do(http.MethodPost, "/api/dynamic", `{"level":"on"}`); code != 200 || out["on"] != true || out["level"] != "on" {
+		t.Errorf("turning dynamic analysis on: %d %v", code, out)
+	}
+	if rig, _ := agent.RoleByID("rig"); !strings.Contains(s.cantRun(rig, api.KindBIN, 3), "no raw sample attached") {
+		t.Errorf("with dynamic on, Rig still needs the raw sample")
+	}
+	s.setDir(s.opts.Dir) // opening a target resets it
+	if s.dynamic() != app.DynamicOff {
+		t.Errorf("a newly opened target must start with dynamic analysis off")
 	}
 
 	if code, out := do(http.MethodPost, "/api/missions", `{"action":"save","mission":{"name":"Mine","steps":[{"role":"siggy"},{"role":"bob"}]}}`); code != 400 || !strings.Contains(out["error"].(string), "unknown crew member") {

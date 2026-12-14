@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"openbin.ai/binny/internal/api"
+	"openbin.ai/binny/internal/app"
 	"openbin.ai/binny/internal/archdetect"
 	"openbin.ai/binny/internal/ghidra"
 	"openbin.ai/binny/internal/sandbox"
@@ -419,6 +420,45 @@ func (m *Model) cmdWorkspace(rest string) {
 	}
 	m.sess.WorkspacePath = p
 	m.append(okLine("Workspace → " + p + " (takes effect on the next extraction tool call)."))
+}
+
+// cmdDynamic shows or sets the dynamic-analysis level. It is off at the start
+// of every session: running a sample, even under an emulator, is the
+// analyst's call.
+func (m *Model) cmdDynamic(rest string) {
+	if rest == "" {
+		m.append(sysLine("Dynamic analysis: " + app.DynamicLabel(m.sess.Dynamic)))
+		m.append(sysLine("  /dynamic on    Rig may run the sample under qemu-system and Renode (qemu-user too in vuln research)"))
+		m.append(sysLine("  /dynamic user  also allow qemu-user in a malware session (the container is then the only boundary)"))
+		m.append(sysLine("  /dynamic android  for an APK: Rig may run it in an Android guest (KVM) with Frida attached"))
+		m.append(sysLine("  /dynamic off   static only"))
+		m.append(sysLine("Runs are offline, in a separate container (" + sandbox.DynamicImage + "; Android: " + sandbox.AndroidImage + "), with the workspace read-only apart from dyn/run-NNN."))
+		return
+	}
+	d, ok := app.ParseDynamic(rest)
+	if !ok {
+		m.append(errLine("Usage: /dynamic [on | user | android | off]"))
+		return
+	}
+	m.sess.Dynamic = d
+	m.append(okLine("Dynamic analysis → " + app.DynamicLabel(d)))
+	if d == app.DynamicOff {
+		return
+	}
+	if m.sess.SamplePath == "" {
+		m.append(sysLine("No raw sample attached yet — /sample <path> so there is something to run."))
+	}
+	if d == app.DynamicAndroid {
+		if err := sandbox.EnsureAndroidImage(context.Background()); err != nil {
+			m.append(sysLine("Heads-up: " + err.Error()))
+		} else if err := sandbox.EnsureKVM(); err != nil {
+			m.append(sysLine("Heads-up: " + err.Error()))
+		}
+		return
+	}
+	if err := sandbox.EnsureDynamicImage(context.Background()); err != nil {
+		m.append(sysLine("Heads-up: " + err.Error()))
+	}
 }
 
 func sha256FileTUI(path string) (string, error) {

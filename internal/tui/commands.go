@@ -72,6 +72,9 @@ func (m *Model) handleSlash(input string) slashResult {
 	case "/status", "/info":
 		return slashResult{lines: statusLines(m)}
 
+	case "/skill", "/skills":
+		return slashResult{lines: m.cmdSkill(args)}
+
 	default:
 		return slashResult{lines: []line{errLine(fmt.Sprintf(
 			"unknown command %q — /help for the list", cmd))}}
@@ -284,6 +287,8 @@ func helpLines() []line {
 		sysLine("  /samples               list this project's extra samples (dropper + payloads, firmware revisions)"),
 		sysLine("  /switch <#|label>      point BINNY's read tools at another sample ('primary' = the project's own binary)"),
 		sysLine("  /workspace [path]      show/set the persistent sandbox workspace mounted at /work"),
+		sysLine("  /skill [name | off [name]] list installed agent skills (SKILL.md) and switch one on for this session"),
+		sysLine("  /dynamic [on|user|android|off] let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida (off by default)"),
 		sysLine("  /refresh               drop this backend project's cached analysis blob"),
 		sysLine("  /mode malware|vuln     switch analysis lens (MAR / VRR); /mode vuln <class...> also scopes the hunt"),
 		sysLine("  /focus <class...>      vuln only: hunt specific classes (memory, auth, crypto, …); /focus to list, /focus all to survey"),
@@ -356,6 +361,13 @@ func statusLines(m *Model) []line {
 	)
 	if s.Sample != nil {
 		out = append(out, sysLine(fmt.Sprintf("  active sample  : %s (extra sample — /switch primary to go back)", s.Sample.DisplayName())))
+	}
+	if len(s.Skills) > 0 {
+		names := make([]string, 0, len(s.Skills))
+		for _, sk := range s.Skills {
+			names = append(names, sk.Name)
+		}
+		out = append(out, sysLine("  skills         : "+strings.Join(names, ", ")))
 	}
 	return out
 }
