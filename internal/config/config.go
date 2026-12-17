@@ -150,6 +150,16 @@ func SkillsDir() (string, error) {
 	return filepath.Join(dir, "binny", "skills"), nil
 }
 
+// PluginsDir returns ~/.config/binny/plugins — installed plugins and which of
+// them are switched on (see internal/plugin).
+func PluginsDir() (string, error) {
+	dir, err := xdgConfigHome()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "binny", "plugins"), nil
+}
+
 func xdgConfigHome() (string, error) {
 	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
 		return xdg, nil

@@ -11,11 +11,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -23,6 +25,7 @@ import (
 	"openbin.ai/binny/internal/app"
 	"openbin.ai/binny/internal/auth"
 	"openbin.ai/binny/internal/config"
+	"openbin.ai/binny/internal/plugin"
 	"openbin.ai/binny/internal/serve"
 	"openbin.ai/binny/internal/tui"
 	"openbin.ai/binny/internal/update"
@@ -48,6 +51,8 @@ func usage() {
                         opened in your browser (binny desktop -h for options)
   binny update          update binny in place to the latest release
                         (--check to only report, --force to reinstall)
+  binny plugin          add-ons that drive hardware: list, install, on, off,
+                        remove, pack (binny plugin help)
 
 Flags:
 `)
@@ -78,6 +83,33 @@ the running binary; set BINNY_RELEASE_BASE to pull from a different release.
 	return update.Run(update.Options{Current: version, Check: *check, Force: *force})
 }
 
+// runPlugin is `binny plugin …`: the same commands as /plugin, asking on the
+// terminal before one is switched on.
+func runPlugin(args []string) error {
+	h, err := plugin.DefaultHost()
+	if err != nil {
+		return err
+	}
+	defer h.Close()
+	for {
+		lines, confirm, err := h.Command(args)
+		if err != nil {
+			return err
+		}
+		fmt.Println(strings.Join(lines, "\n"))
+		if confirm == nil {
+			return nil
+		}
+		fmt.Print("\nSwitch it on? [y/N] ")
+		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			fmt.Println("Left off.")
+			return nil
+		}
+		args = confirm
+	}
+}
+
 func run() error {
 	// `binny desktop` is a subcommand, not a flag, so it's read before the
 	// flag set is parsed (and so `binny desktop -h` prints its own help).
@@ -86,6 +118,9 @@ func run() error {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "update" {
 		return runUpdate(os.Args[2:])
+	}
+	if len(os.Args) > 1 && os.Args[1] == "plugin" {
+		return runPlugin(os.Args[2:])
 	}
 	flag.Usage = usage
 	// --sample points BINNY at the raw sample on disk for active extraction.
@@ -135,6 +170,10 @@ func run() error {
 	client := api.New(ep, toks)
 	sess := app.NewSession(ep, cfg, client)
 	sess.SamplePath = *samplePath
+	if sess.Plugins, err = plugin.DefaultHost(); err != nil {
+		return err
+	}
+	defer sess.Plugins.Close()
 
 	// Offer key setup whenever no real BYOK key is configured yet — unless the
 	// user has settled on Bedrock (ambient AWS creds), so bedrock users aren't

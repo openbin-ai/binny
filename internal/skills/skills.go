@@ -151,6 +151,9 @@ func isDir(parent string, e os.DirEntry) bool {
 	return err == nil && fi.IsDir()
 }
 
+// In returns the skills directly inside one folder (a plugin's own skills).
+func In(dir, source string) []Skill { return scan(dir, source) }
+
 // scan reads the skills directly inside one skills folder.
 func scan(dir, source string) []Skill {
 	entries, err := os.ReadDir(dir)

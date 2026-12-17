@@ -144,7 +144,9 @@ type StepResult struct {
 // skillPrompt is the active skills as a system-prompt block ("" when none).
 // It is read on every request, so /skill takes effect mid-run, for BINNY and
 // for crew members already at work.
-func (e *Engine) skillPrompt() string { return skills.Prompt(e.sess.Skills) }
+func (e *Engine) skillPrompt() string {
+	return strings.TrimSpace(e.sess.Plugins.Prompt() + "\n\n" + skills.Prompt(e.sess.Skills))
+}
 
 // NewEngine builds an engine for a session + investigation + tool registry.
 // Budgets are deliberately conservative for BYOK testing: ~120k tokens, 24

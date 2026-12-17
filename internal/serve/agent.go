@@ -385,6 +385,7 @@ func (s *server) agentTools() []llm.Tool {
 	if s.projectID() != "" {
 		base = append(base, saveReportTool())
 	}
+	base = append(base, s.plugins.Tools().Defs()...)
 	if x := s.sampleTools(); x != nil {
 		base = append(base, x.Defs()...) // sandbox over the raw sample (sample.go)
 	}
@@ -455,6 +456,9 @@ func (s *server) runTool(ctx context.Context, name string, input json.RawMessage
 	}
 	if x := s.sampleTools(); x != nil && x.Has(name) {
 		return x.Run(ctx, name, input)
+	}
+	if p := s.plugins.Tools(); p.Has(name) {
+		return p.Run(ctx, name, input)
 	}
 	if reg := s.reg(); reg != nil {
 		if reg.Has(name) {

@@ -665,6 +665,9 @@ func (s *server) cantRun(role agent.Role, kind api.ProjectKind, toolCount int) s
 	if role.NeedsSandbox && s.samplePath() == "" {
 		return "no raw sample attached — use Attach sample, then try again"
 	}
+	if toolCount == 0 && role.Plugin != "" {
+		return fmt.Sprintf("the %s plugin isn't running — /plugin shows why", role.Plugin)
+	}
 	if toolCount == 0 {
 		return fmt.Sprintf("none of %s's tools exist for a %s target", role.Name, kind)
 	}

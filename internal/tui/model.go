@@ -103,13 +103,14 @@ type Model struct {
 	program       *tea.Program // for pushing streaming deltas from the loop goroutine
 	engine        *agent.Engine
 	inv           *agent.Investigation
-	engineStarted bool // Start() called — follow-up text continues (Ask), never restarts
-	modeExplicit  bool // user set the mode with /mode — suppresses auto-detection from intel
-	agentRunning  bool // engine loop in flight
-	awaiting      bool // engine suspended on ask_user; next input answers it
-	reviewIdle    bool // draft ready / conversational — free text is a follow-up
-	checkpoint    bool // Supervised/Collaborative: paused at a phase boundary
-	capPaused     bool // paused on a spend cap — Enter/continue extends, /stop wraps up
+	pluginConfirm []string // what `/plugin yes` would run (plugins.go)
+	engineStarted bool     // Start() called — follow-up text continues (Ask), never restarts
+	modeExplicit  bool     // user set the mode with /mode — suppresses auto-detection from intel
+	agentRunning  bool     // engine loop in flight
+	awaiting      bool     // engine suspended on ask_user; next input answers it
+	reviewIdle    bool     // draft ready / conversational — free text is a follow-up
+	checkpoint    bool     // Supervised/Collaborative: paused at a phase boundary
+	capPaused     bool     // paused on a spend cap — Enter/continue extends, /stop wraps up
 
 	streaming string // live assistant text being streamed this turn
 	liveAgent string // crew member whose step is running (tags the live stream)

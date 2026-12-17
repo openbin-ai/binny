@@ -33,6 +33,8 @@ func Build(sess *app.Session, client *api.Client) (*Engine, *Investigation, erro
 	registerOutputTools(reg, inv, client, sess.Project, sess.Mode)
 	registerExtractionTools(reg, inv, sess, nil)
 	registerSampleTools(reg, sess, tb)
+	reg = tools.Merge(sess.Plugins.Tools(), reg) // a built-in tool wins a name clash
+	SyncPlugins(sess.Plugins)
 	if sess.Sample != nil {
 		// Analyst picked an extra sample before starting (/switch) — load it
 		// now so the first read tool serves the right binary. A failure here

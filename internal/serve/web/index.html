@@ -2483,6 +2483,7 @@ const CMDS = [
   {n:"/sample",      a:"[path]", d:"attach the raw sample (a path on this machine, or pick a file)"},
   {n:"/console",     d:"show or hide the Console — the backend's live log (Ctrl+`)", busy:true},
   {n:"/skill",       a:"[name|off [name]]", d:"use an agent skill installed on this machine (SKILL.md) — no argument lists them", busy:true},
+  {n:"/plugin",      a:"[install|on|off|remove …]", d:"add-ons that drive hardware (Flipper Zero, Tigard, …) — no argument lists them", busy:true},
   {n:"/dynamic",     a:"on|user|android|off", d:"let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida — off by default"},
   {n:"/open",        d:"open a local file to analyze — a binary or an APK"},
   {n:"/project",     d:"sign in / open one of your cloud projects"},
@@ -2630,6 +2631,27 @@ async function runSlash(line){
           +"| | Skill | What it is for | From |\n|---|---|---|---|\n"
           +list.map(k=>"| "+(k.active?"●":"")+" | `"+k.name+"` | "+esc(cut(k.description))+" | "+esc(k.source)+" |").join("\n"));
       }catch(e){ say(name, String(e)); }
+      break;
+    }
+    case "/plugin": case "/plugins": {
+      try{
+        const run = async a => {
+          const res = await fetch("/api/plugins", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({args:a})});
+          const j = await res.json().catch(()=>({}));
+          if(!res.ok) throw new Error(j.error || ("Plugin command failed ("+res.status+")."));
+          return j;
+        };
+        // Plugin text is someone else's: show it as plain text, never as markup.
+        const show = l => say(name, "```\n"+(l||[]).join("\n").replace(/`/g,"'")+"\n```");
+        const v = (args[0]||"").toLowerCase();
+        // A path may hold spaces; everything after the verb is one argument.
+        const j = await run(["install","add","import"].includes(v) ? [v, args.slice(1).join(" ")] : args);
+        if(j.confirm){
+          if(!window.confirm(j.lines.join("\n")+"\n\nSwitch it on?")){ say(name, "Left off."); break; }
+          show((await run(j.confirm)).lines);
+        } else show(j.lines);
+        await loadCrew();
+      }catch(e){ say(name, String(e.message||e)); }
       break;
     }
     case "/dynamic": {
