@@ -344,6 +344,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/version", s.handleVersion)
 	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/prefs", s.handlePrefs)
 	mux.HandleFunc("/api/key", s.handleKey)
 	mux.HandleFunc("/api/models", s.handleModels)
 	mux.HandleFunc("/api/model", s.handleAddModel)

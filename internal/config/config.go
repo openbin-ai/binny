@@ -264,6 +264,19 @@ type Config struct {
 	DefaultModel    string     `json:"defaultModel,omitempty"`
 	// ProjectBudgets maps a project id → its per-run token budget (Settings).
 	ProjectBudgets map[string]int `json:"projectBudgets,omitempty"`
+	Desktop        DesktopPrefs   `json:"desktop,omitempty"`
+}
+
+// DesktopPrefs is what the analyst set in BINNY Desktop. It lives here and not
+// in the browser, whose storage is per port and per browser. Zero = not set.
+type DesktopPrefs struct {
+	ContextBudget int `json:"contextBudget,omitempty"`
+	MaxTokens     int `json:"maxTokens,omitempty"`
+	// LocalURL and LocalModel are set when the last model picked runs on a
+	// detected local server, which may not be a configured provider. They win
+	// over DefaultProvider while that server is up.
+	LocalURL   string `json:"localURL,omitempty"`
+	LocalModel string `json:"localModel,omitempty"`
 }
 
 // ProjectBudget returns the token budget for a project, falling back to

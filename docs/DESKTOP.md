@@ -74,6 +74,12 @@ Everything else is a drawer, **off by default**.
 - **Drawers (toggles, default off):** `Explorer` (tree), `Code` (full-file Shiki
   viewer), `Findings` (CWE/severity/reachability list), `Report` (CVE draft).
   Overlay for quick peeks; push only for Code (side-by-side reading).
+- **The menu** on the left holds the chats, opening files and cloud projects, the
+  panels and Settings. It collapses to icons (Ctrl+B); on a narrow window it
+  opens over the chat.
+- **What is remembered**: the model picked last (shared with the terminal UI),
+  the context window and the reply limit go to `~/.config/binny/config.json`
+  (`/api/prefs`). Chats, theme and panel sizes stay in the browser.
 - **Mode + focus** (Malware/Vuln + class chips) sit in the top bar, always visible,
   set *before* starting — kills the "stuck in malware mode" problem.
 
@@ -152,7 +158,7 @@ CVE reports). The Go engine is "terminal BINNY," the real one.
    as the session's **raw sample** (`analyses/<sha>/sample/`), and the chat
    agent gets the extraction sandbox over it (`run` / `write_file` /
    `read_artifact`, plus `decompile_sample` on binaries). Cloud projects have no
-   local file, so the top bar has **Attach sample** (upload) and the chat box
+   local file, so the menu has **Attach sample** (upload) and the chat box
    takes `/sample <path>` (used in place) — `POST /api/sample`,
    `internal/serve/sample.go`.
 7. 🟡 **Findings + report drawers**, inline code cards. Findings: ✅ — a
@@ -279,7 +285,7 @@ sessions, network capture.
   the whole machine.
 
 **Watching it happen: the Console.** BINNY Desktop has a log dock under the
-chat (the **Console** button in the top bar, `/console`, or Ctrl+`). It shows
+chat (**Console** in the menu, `/console`, or Ctrl+`). It shows
 what the backend is doing underneath the conversation, live:
 
 | Source | What it shows |
@@ -420,7 +426,7 @@ the analysis tool registry (`curReg`); both are surfaced at `/api/health`
 
 ### 8.3 Frontend
 
-A **☁ Cloud** button in the top bar opens a modal: signed out → "Sign in with
+**Cloud projects** in the menu opens a modal: signed out → "Sign in with
 your browser" (opens the verification URL, shows the short code, waits); signed
 in → the account line + a list of your projects. APK and binary projects are
 openable; scripts/zips are shown disabled. Picking an APK streams open-progress
