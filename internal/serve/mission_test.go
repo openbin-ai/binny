@@ -229,6 +229,7 @@ func TestCrewAndMissionEndpoints(t *testing.T) {
 	h := s.routes()
 	do := func(method, path, body string) (int, map[string]any) {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Host = "127.0.0.1:8899"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		var out map[string]any
