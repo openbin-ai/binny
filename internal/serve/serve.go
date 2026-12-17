@@ -363,7 +363,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/report/save", s.handleSaveReport)
 	mux.HandleFunc("/api/bin/analysis", s.handleBinAnalysis)
 	mux.HandleFunc("/api/bin/function", s.handleBinFunction)
-	return withLocalCORS(mux)
+	return onlyOwnPage(mux)
 }
 
 func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -862,17 +862,43 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// withLocalCORS allows the Vite dev frontend (another localhost port) to call the
-// backend. Loopback-only, so this opens nothing to the network.
-func withLocalCORS(next http.Handler) http.Handler {
+// onlyOwnPage is what keeps websites out. Loopback stops other machines, not
+// other tabs: any site open in the analyst's browser can send requests here, and
+// this API reads files, spends LLM credit, runs tools and reaches plugged-in
+// hardware. So /api answers only the page this server served and local programs.
+func onlyOwnPage(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
+		// No site may show BINNY in a frame and steer the analyst's clicks.
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		// The page itself holds no data, and following a link to it is fine.
+		if !loopbackHost(r.Host) || (strings.HasPrefix(r.URL.Path, "/api/") && !ownPage(r)) {
+			writeErr(w, http.StatusForbidden, "BINNY only answers its own page, at http://127.0.0.1 or http://localhost")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// loopbackHost refuses any other name in Host: a site can point its own name at
+// 127.0.0.1, and the browser would then treat this server as part of that site.
+func loopbackHost(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = hostport
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+// ownPage reports whether a request comes from the page this server served. A
+// browser puts the calling site in Origin, but leaves it out of plain GETs,
+// which is why Sec-Fetch-Site is read too. With neither it is a local program,
+// which already has the analyst's access.
+func ownPage(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+		return false
+	}
+	origin := r.Header.Get("Origin")
+	return origin == "" || origin == "http://"+r.Host
 }
