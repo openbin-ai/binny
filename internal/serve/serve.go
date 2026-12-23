@@ -359,6 +359,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/dynamic", s.handleDynamic)
 	mux.HandleFunc("/api/skills", s.handleSkills)
 	mux.HandleFunc("/api/plugins", s.handlePlugins)
+	mux.HandleFunc("/api/plugins/icon", s.handlePluginIcon)
 	mux.HandleFunc("/api/console", s.handleConsole)
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/crew", s.handleCrew)

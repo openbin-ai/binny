@@ -33,7 +33,7 @@ func SyncPlugins(h *plugin.Host) {
 		roles = append(roles, Role{
 			ID: m.ID, Name: m.Name, Title: m.Title, Accent: accent,
 			Tools: m.Tools, SystemAdd: m.Job, Voice: m.Voice, Blurb: m.Blurb,
-			DefaultTask: m.DefaultTask, Plugin: m.Plugin,
+			DefaultTask: m.DefaultTask, Plugin: m.Plugin, PluginID: m.PluginID,
 		})
 	}
 	pluginMu.Lock()

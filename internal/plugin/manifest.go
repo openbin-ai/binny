@@ -39,14 +39,17 @@ const (
 
 // Manifest is plugin.json.
 type Manifest struct {
-	Format      int      `json:"format"`
-	ID          string   `json:"id"`
-	Name        string   `json:"name"`
-	Version     string   `json:"version"`
-	Author      string   `json:"author"`
-	Description string   `json:"description"`
-	Platforms   []string `json:"platforms,omitempty"` // GOOS values; empty = any
-	Requires    []string `json:"requires,omitempty"`  // programs that must be on PATH
+	Format      int    `json:"format"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Author      string `json:"author"`
+	Description string `json:"description"`
+	// Icon is a PNG, JPEG, GIF or WebP inside the plugin, shown for it and its
+	// crew member. The analyst can choose their own instead (icon.go).
+	Icon      string   `json:"icon,omitempty"`
+	Platforms []string `json:"platforms,omitempty"` // GOOS values; empty = any
+	Requires  []string `json:"requires,omitempty"`  // programs that must be on PATH
 	// Permissions are plain sentences shown before the plugin is switched on.
 	// They are the author's description, not something BINNY enforces.
 	Permissions []string            `json:"permissions"`
@@ -124,6 +127,9 @@ func (m *Manifest) Validate() error {
 	}
 	if strings.ContainsAny(m.Server.Command, `/\`) && !insidePath(m.Server.Command) {
 		return fmt.Errorf("plugin.json: server.command must be a program name or a path inside the plugin")
+	}
+	if m.Icon != "" && !iconPathOK(m.Icon) {
+		return fmt.Errorf("plugin.json: icon must be a .png, .jpg, .gif or .webp file inside the plugin")
 	}
 	if len(m.Tools) == 0 {
 		return fmt.Errorf("plugin.json: tools must declare at least one tool")
@@ -209,6 +215,15 @@ func readManifest(dir string) (*Manifest, *AgentSpec, error) {
 	}
 	if err := m.Validate(); err != nil {
 		return nil, nil, err
+	}
+	if m.Icon != "" {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(m.Icon)))
+		if err == nil {
+			_, err = sniffIcon(data)
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("plugin.json: icon: %w", err)
+		}
 	}
 	data, err = os.ReadFile(filepath.Join(dir, "agent.json"))
 	if os.IsNotExist(err) {

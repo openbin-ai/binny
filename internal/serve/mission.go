@@ -75,8 +75,16 @@ func (s *server) handleCrew(w http.ResponseWriter, r *http.Request) {
 		for _, k := range ro.Kinds {
 			d.Kinds = append(d.Kinds, string(k))
 		}
-		// A crew member whose art hasn't shipped falls back to an initial.
-		if _, err := webFS.Open("web/" + ro.Avatar); err != nil {
+		if ro.PluginID != "" {
+			// A plugin's member wears the plugin's icon, or an initial.
+			d.Avatar = ""
+			if s.plugins != nil {
+				if p, err := s.plugins.Store.Get(ro.PluginID); err == nil {
+					d.Avatar, _ = s.pluginIconURL(p)
+				}
+			}
+		} else if _, err := webFS.Open("web/" + ro.Avatar); err != nil {
+			// A crew member whose art hasn't shipped falls back to an initial.
 			d.Avatar = ""
 		}
 		out = append(out, d)

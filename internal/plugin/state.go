@@ -240,5 +240,8 @@ func (s *Store) Remove(id string) error {
 	if err := s.Disable(p.ID); err != nil {
 		return err
 	}
+	if err := s.ResetIcon(p.ID); err != nil {
+		return err
+	}
 	return os.RemoveAll(filepath.Join(s.installed(), p.ID))
 }

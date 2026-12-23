@@ -225,8 +225,9 @@ func (h *Host) Tools() *tools.Registry {
 // Member is a crew member that came with a running plugin.
 type Member struct {
 	AgentSpec
-	Plugin string   // the plugin's name
-	Tools  []string // the plugin's tools, then the BINNY read tools it asked for
+	Plugin   string // the plugin's name
+	PluginID string
+	Tools    []string // the plugin's tools, then the BINNY read tools it asked for
 }
 
 // Members returns the crew members of the running plugins.
@@ -237,7 +238,7 @@ func (h *Host) Members() []Member {
 		if in.plugin.Agent == nil {
 			continue
 		}
-		m := Member{AgentSpec: *in.plugin.Agent, Plugin: in.plugin.Name}
+		m := Member{AgentSpec: *in.plugin.Agent, Plugin: in.plugin.Name, PluginID: in.plugin.ID}
 		for _, t := range in.tools {
 			m.Tools = append(m.Tools, t.Def.Name)
 		}

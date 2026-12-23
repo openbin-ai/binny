@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,8 @@ plugin install <file.bar>  install a plugin (a plugin folder works too); it stay
 plugin on <id>             show what it can do, then switch it on
 plugin off <id>            switch it off and stop it
 plugin remove <id>         delete it
+plugin icon <id> <image>   show your own picture for it (PNG, JPEG, GIF or WebP)
+plugin icon <id> reset     go back to the icon it ships with
 plugin pack <folder> [out] build a .bar from a plugin folder`
 
 // Command runs one /plugin command. It is the whole feature for the CLI, the
@@ -99,6 +102,34 @@ func (h *Host) Command(args []string) (out []string, confirm []string, err error
 		}
 		h.sync()
 		return []string{strings.ToLower(id) + " is removed. Files it saved are kept in " + filepath.Join(h.data, strings.ToLower(id)) + "."}, nil, nil
+	case "icon":
+		if len(args) < 2 {
+			return nil, nil, fmt.Errorf("usage: plugin icon <id> <image file> (or reset)")
+		}
+		p, err := h.Store.Get(args[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		src := strings.Join(args[1:], " ")
+		if strings.EqualFold(src, "reset") {
+			if err := h.Store.ResetIcon(p.ID); err != nil {
+				return nil, nil, err
+			}
+			return []string{p.ID + " shows the icon it ships with again."}, nil, nil
+		}
+		f, err := os.Open(expandHome(src))
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, MaxIconBytes+1))
+		f.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := h.Store.SetIcon(p.ID, data); err != nil {
+			return nil, nil, err
+		}
+		return []string{p.ID + " now shows " + filepath.Base(src) + ". `plugin icon " + p.ID + " reset` undoes it."}, nil, nil
 	case "pack":
 		if len(args) == 0 {
 			_, err := one()

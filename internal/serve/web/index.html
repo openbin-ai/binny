@@ -331,6 +331,17 @@
   /* on a tool card the ring is the call's status, not the accent */
   .tool-card .av{width:18px;height:18px;font-size:9px;box-shadow:0 0 0 2px var(--warn)}
   .tool-card.ok .av{box-shadow:0 0 0 2px var(--ok)} .tool-card.fail .av{box-shadow:0 0 0 2px var(--err)}
+  .av.plug{background-size:cover}
+  /* plugins window */
+  .plg{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--border);border-radius:8px}
+  .plg .pico{flex:none;width:40px;height:40px;border-radius:8px;background:var(--panel2) center/cover no-repeat;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--muted)}
+  .plg .pn{flex:1;min-width:0}
+  .plg .pn .t{font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .plg .pn .s{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;overflow-wrap:anywhere}
+  .plg .pn .err{color:var(--err)}
+  .plg .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .plg .acts button{font-size:12px;padding:5px 10px}
+  .badge.on{color:var(--ok);border-color:var(--ok)}
   /* welcome lineup */
   .lineup{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;max-width:680px;margin:22px auto 0;text-align:left}
   .lineup .lu{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
@@ -450,6 +461,7 @@
     <button class="nav" id="tFindings" type="button" title="Findings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 14V2.5M4 3h8.5L10.5 6l2 3H4"/></svg><span class="lb">Findings</span><span id="findCount" class="cnt"></span></button>
     <button class="nav" id="tArtifacts" type="button" title="Artifacts: scripts and rules BINNY wrote"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 5v6l-6 3.5L2 11V5zM2 5l6 3.5L14 5M8 8.5v6"/></svg><span class="lb">Artifacts</span><span id="artCount" class="cnt"></span></button>
     <button class="nav" id="tReport" type="button" title="Report draft"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9zM5.5 7h5M5.5 9.5h5M5.5 12h3"/></svg><span class="lb">Report</span></button>
+    <button class="nav" id="tPlugins" type="button" title="Plugins: add-ons that drive hardware, such as a Flipper Zero or a Tigard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5v3M10 1.5v3M4 4.5h8v3a4 4 0 0 1-8 0zM8 11.5v3"/></svg><span class="lb">Plugins</span></button>
     <button class="nav" id="tConsole" type="button" title="Console: what the backend is doing — model calls, tool calls, sandbox and emulator output (Ctrl+`)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h13v11h-13zM4 6l2 2-2 2M8 10.5h3.5"/></svg><span class="lb">Console</span><span id="conBadge" class="cnt"></span></button>
   </div>
   <div class="navgrp"><button class="nav" id="settingsBtn" type="button" title="Settings: context window, API keys, models, theme"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6"/><circle cx="10" cy="4.5" r="2"/><circle cx="6" cy="11.5" r="2"/></svg><span class="lb">Settings</span></button></div>
@@ -619,6 +631,17 @@
     <div class="mbody" id="missionBody"></div>
   </div>
 </div>
+
+<div class="overlay" id="pluginsModal">
+  <div class="modal" role="dialog" aria-label="Plugins">
+    <div class="mhead"><b>Plugins</b><div class="grow"></div><button id="pluginsClose" type="button">Close</button></div>
+    <div class="mbody">
+      <div class="plist" id="pluginList"></div>
+      <div class="menu-note" style="padding:12px 0 0">Install one with <code>/plugin install &lt;file.bar&gt;</code> in the chat. A plugin is a program that runs on this computer with your access: only switch on plugins whose author you trust.</div>
+    </div>
+  </div>
+</div>
+<input type="file" id="pluginIconInput" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none">
 
 <div class="overlay" id="keysModal">
   <div class="modal">
@@ -2094,9 +2117,78 @@ function crewOf(id){ return state.crew[id] || {id, name:id||"?", title:"", avata
 function avatarEl(id, size){
   const c = crewOf(id||"binny"), el = mk("span","av"+(size?" "+size:"")+(c.id==="binny"?" cap":""));
   el.style.setProperty("--ac", c.accent); el.title = c.name+(c.title?" — "+c.title:"");
-  if(c.avatar) el.style.backgroundImage = "url("+c.avatar+")"; else el.textContent = (c.name||"?")[0];
+  if(c.avatar){ el.style.backgroundImage = "url("+c.avatar+")"; if(c.avatar.startsWith("/api/plugins/")) el.classList.add("plug"); }
+  else el.textContent = (c.name||"?")[0];
   return el;
 }
+/* ---- plugins ---- */
+// One /plugin command. `on` comes back with `confirm`: the analyst reads what
+// the plugin says it does, and only their yes runs the exact content shown.
+async function pluginCmd(a){
+  const res = await fetch("/api/plugins", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({args:a})});
+  const j = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(j.error || ("Plugin command failed ("+res.status+")."));
+  return j;
+}
+async function pluginOn(id){
+  const j = await pluginCmd(["on", id]);
+  if(!j.confirm) return j;
+  if(!window.confirm(j.lines.join("\n")+"\n\nSwitch it on?")) return null;
+  return pluginCmd(j.confirm);
+}
+let pluginIconFor = "";
+// Everything a plugin says about itself is its author's: text, never markup.
+function renderPlugins(list){
+  const host = $("#pluginList"); host.innerHTML = "";
+  if(!list.length){ host.appendChild(mk("div","menu-note","No plugins installed yet.")); return; }
+  list.forEach(p=>{
+    const row = mk("div","plg"), ico = mk("div","pico");
+    if(p.icon) ico.style.backgroundImage = "url("+p.icon+")"; else ico.textContent = (p.name||p.id||"?")[0].toUpperCase();
+    ico.title = p.customIcon ? "Your icon" : p.icon ? "The icon it ships with" : "No icon";
+    row.appendChild(ico);
+    const pn = mk("div","pn"), t = mk("div","t");
+    t.appendChild(mk("span",null,p.name)); t.appendChild(mk("span","badge",p.version||p.id));
+    const st = {on:"On", off:"Off", changed:"Off — files changed", broken:"Broken"}[p.state] || p.state;
+    t.appendChild(mk("span","badge"+(p.state==="on"?" on":""),st));
+    if(p.plugged!=null) t.appendChild(mk("span","badge",p.plugged?"plugged in":"not plugged in"));
+    pn.appendChild(t);
+    pn.appendChild(mk("div","s"+(p.error?" err":""), p.error || p.description));
+    if(p.member) pn.appendChild(mk("div","s","Crew member: @"+p.member));
+    const acts = mk("div","acts"), btn = (label, fn)=>{ const b = mk("button",null,label); b.type="button"; b.onclick = async ()=>{ b.disabled = true; try{ await fn(); }catch(e){ alert(String(e.message||e)); } b.disabled = false; }; acts.appendChild(b); };
+    if(p.state==="on") btn("Switch off", async ()=>{ const j = await pluginCmd(["off", p.id]); renderPlugins(j.plugins||[]); await loadCrew(); });
+    else if(p.state!=="broken") btn("Switch on…", async ()=>{ const j = await pluginOn(p.id); if(j) renderPlugins(j.plugins||[]); await loadCrew(); });
+    btn(p.customIcon ? "Change icon…" : "Upload icon…", ()=>{ pluginIconFor = p.id; $("#pluginIconInput").click(); });
+    if(p.customIcon) btn("Use its own icon", async ()=>{
+      const r = await fetch("/api/plugins/icon?id="+encodeURIComponent(p.id), {method:"DELETE"}); const j = await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(j.error || "Couldn't reset the icon."); renderPlugins(j.plugins||[]); await loadCrew();
+    });
+    pn.appendChild(acts); row.appendChild(pn); host.appendChild(row);
+  });
+}
+async function openPlugins(){
+  $("#pluginsModal").classList.add("open"); $("#pluginsClose").focus();
+  try{
+    const r = await fetch("/api/plugins"); const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || "Plugins are unavailable.");
+    renderPlugins(j.plugins||[]);
+  }catch(e){ $("#pluginList").innerHTML = ""; $("#pluginList").appendChild(mk("div","menu-note",String(e.message||e))); }
+}
+function closePlugins(){ $("#pluginsModal").classList.remove("open"); }
+$("#tPlugins").onclick = openPlugins;
+$("#pluginsClose").onclick = closePlugins;
+$("#pluginsModal").addEventListener("click", e=>{ if(e.target===$("#pluginsModal")) closePlugins(); });
+$("#pluginsModal").addEventListener("keydown", e=>{ if(e.key==="Escape"){ e.stopPropagation(); closePlugins(); $("#tPlugins").focus(); } });
+$("#pluginIconInput").onchange = async e=>{
+  const f = e.target.files[0], id = pluginIconFor; e.target.value = ""; if(!f || !id) return;
+  if(f.size > 512*1024){ alert("That picture is "+Math.round(f.size/1024)+" KB; an icon can be at most 512 KB."); return; }
+  try{
+    const r = await fetch("/api/plugins/icon?id="+encodeURIComponent(id), {method:"POST", headers:{"Content-Type":f.type||"application/octet-stream"}, body:f});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || "Couldn't save the icon.");
+    renderPlugins(j.plugins||[]); await loadCrew();
+  }catch(err){ alert(String(err.message||err)); }
+};
+
 async function loadCrew(){
   try{
     const j = await api("/api/crew");
@@ -2654,7 +2746,7 @@ const CMDS = [
   {n:"/sample",      a:"[path]", d:"attach the raw sample (a path on this machine, or pick a file)"},
   {n:"/console",     d:"show or hide the Console — the backend's live log (Ctrl+`)", busy:true},
   {n:"/skill",       a:"[name|off [name]]", d:"use an agent skill installed on this machine (SKILL.md) — no argument lists them", busy:true},
-  {n:"/plugin",      a:"[install|on|off|remove …]", d:"add-ons that drive hardware (Flipper Zero, Tigard, …) — no argument lists them", busy:true},
+  {n:"/plugin",      a:"[install|on|off|remove|icon …]", d:"add-ons that drive hardware (Flipper Zero, Tigard, …) — no argument opens the Plugins window", busy:true},
   {n:"/dynamic",     a:"on|user|android|off", d:"let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida — off by default"},
   {n:"/open",        d:"open a local file to analyze — a binary or an APK"},
   {n:"/project",     d:"sign in / open one of your cloud projects"},
@@ -2806,15 +2898,12 @@ async function runSlash(line){
     }
     case "/plugin": case "/plugins": {
       try{
-        const run = async a => {
-          const res = await fetch("/api/plugins", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({args:a})});
-          const j = await res.json().catch(()=>({}));
-          if(!res.ok) throw new Error(j.error || ("Plugin command failed ("+res.status+")."));
-          return j;
-        };
+        const run = pluginCmd;
         // Plugin text is someone else's: show it as plain text, never as markup.
         const show = l => say(name, "```\n"+(l||[]).join("\n").replace(/`/g,"'")+"\n```");
         const v = (args[0]||"").toLowerCase();
+        if(!v){ openPlugins(); break; }
+        if(v==="icon" && args.length===2){ pluginIconFor = args[1].toLowerCase(); $("#pluginIconInput").click(); break; }
         // A path may hold spaces; everything after the verb is one argument.
         const j = await run(["install","add","import"].includes(v) ? [v, args.slice(1).join(" ")] : args);
         if(j.confirm){

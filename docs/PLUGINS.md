@@ -10,7 +10,18 @@ binny plugin install flipper-0.2.0.bar     # copies it in; it stays off
 binny plugin on flipper                    # shows what it can do, then asks
 ```
 
-`/plugin` does the same in the terminal UI and in BINNY Desktop. In the terminal UI, switch a plugin on before opening a project: a running session keeps the tools it started with.
+`/plugin` does the same in the terminal UI and in BINNY Desktop. In Desktop, **Plugins** in the left menu lists them with their icons and switches them on and off.
+
+### Your own icon
+
+A plugin shows an icon, and so does its crew member. To use your own picture (PNG, JPEG, GIF or WebP, up to 512 KB), press **Upload icon…** in the Plugins window, or run:
+
+```
+binny plugin icon flipper ~/Pictures/dolphin.png
+binny plugin icon flipper reset            # back to the one it ships with
+```
+
+Your icon is kept outside the plugin's files, so choosing one doesn't switch the plugin off, and it stays when you install a newer version. Removing the plugin removes it. In the terminal UI, switch a plugin on before opening a project: a running session keeps the tools it started with.
 
 A plugin can bring a crew member. `@flip what's saved on my Flipper?` works in Desktop with no project open.
 
@@ -42,6 +53,7 @@ agent.json               optional: a crew member
 | `format` | `1` |
 | `id` | lower-case letters, digits and `-`. Tools are named `<id>_<tool>` |
 | `name`, `version`, `description`, `author` | shown to the user |
+| `icon` | optional: a `.png`, `.jpg`, `.gif` or `.webp` inside the plugin, up to 512 KB. SVG isn't accepted |
 | `permissions` | plain sentences saying what it touches, shown before it is switched on |
 | `platforms` | `linux`, `darwin`, `windows`; leave out for any |
 | `requires` | programs that must be installed |

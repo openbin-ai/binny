@@ -63,7 +63,8 @@ type Role struct {
 	NeedsDynamic bool
 	// Plugin is the name of the plugin this member came with ("" = built in).
 	// It works that plugin's hardware, so it doesn't need an open target.
-	Plugin string
+	Plugin   string
+	PluginID string
 }
 
 // Captain is BINNY's own card: not dispatchable as a specialist, but shown in
