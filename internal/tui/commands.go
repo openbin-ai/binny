@@ -75,6 +75,9 @@ func (m *Model) handleSlash(input string) slashResult {
 	case "/skill", "/skills":
 		return slashResult{lines: m.cmdSkill(args)}
 
+	case "/plugin", "/plugins":
+		return slashResult{lines: m.cmdPlugin(args)}
+
 	default:
 		return slashResult{lines: []line{errLine(fmt.Sprintf(
 			"unknown command %q — /help for the list", cmd))}}
@@ -288,6 +291,7 @@ func helpLines() []line {
 		sysLine("  /switch <#|label>      point BINNY's read tools at another sample ('primary' = the project's own binary)"),
 		sysLine("  /workspace [path]      show/set the persistent sandbox workspace mounted at /work"),
 		sysLine("  /skill [name | off [name]] list installed agent skills (SKILL.md) and switch one on for this session"),
+		sysLine("  /plugin [install|on|off|remove …] add-ons that drive hardware (Flipper Zero, Tigard, …); no argument lists them"),
 		sysLine("  /dynamic [on|user|android|off] let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida (off by default)"),
 		sysLine("  /refresh               drop this backend project's cached analysis blob"),
 		sysLine("  /mode malware|vuln     switch analysis lens (MAR / VRR); /mode vuln <class...> also scopes the hunt"),

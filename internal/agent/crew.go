@@ -61,6 +61,10 @@ type Role struct {
 	// NeedsDynamic marks a role that RUNS the sample under an emulator (Rig):
 	// it needs the sandbox and the analyst's /dynamic opt-in.
 	NeedsDynamic bool
+	// Plugin is the name of the plugin this member came with ("" = built in).
+	// It works that plugin's hardware, so it doesn't need an open target.
+	Plugin   string
+	PluginID string
 }
 
 // Captain is BINNY's own card: not dispatchable as a specialist, but shown in
@@ -213,10 +217,14 @@ var crew = []Role{
 }
 
 // Roles returns the crew in lineup order (the captain is not included).
-func Roles() []Role { return crew }
+func Roles() []Role {
+	pluginMu.RLock()
+	defer pluginMu.RUnlock()
+	return append(append([]Role(nil), crew...), pluginRoles...)
+}
 
 // Lineup returns the captain followed by the crew.
-func Lineup() []Role { return append([]Role{Captain}, crew...) }
+func Lineup() []Role { return append([]Role{Captain}, Roles()...) }
 
 // RoleByID looks a crew member up by id (case-insensitive). The captain
 // resolves too, for task cards.
@@ -225,7 +233,7 @@ func RoleByID(id string) (Role, bool) {
 	if id == CaptainID {
 		return Captain, true
 	}
-	for _, r := range crew {
+	for _, r := range Roles() {
 		if r.ID == id {
 			return r, true
 		}
@@ -426,6 +434,12 @@ func cantRun(role Role, sess *app.Session, view *tools.Registry) string {
 			if view.Has(n) {
 				reads++
 			}
+		}
+		if role.Plugin != "" {
+			if len(view.View(role.Tools).Names()) == 0 {
+				return fmt.Sprintf("the %s plugin isn't running — /plugin shows why", role.Plugin)
+			}
+			return ""
 		}
 		if reads == 0 {
 			return fmt.Sprintf("none of %s's tools exist for a %s project", role.Name, kind)

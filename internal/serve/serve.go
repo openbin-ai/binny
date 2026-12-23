@@ -46,6 +46,7 @@ import (
 	"openbin.ai/binny/internal/app"
 	"openbin.ai/binny/internal/config"
 	"openbin.ai/binny/internal/llm"
+	"openbin.ai/binny/internal/plugin"
 	"openbin.ai/binny/internal/skills"
 	"openbin.ai/binny/internal/tools"
 )
@@ -84,6 +85,13 @@ func Run(ctx context.Context, opts Options) error {
 	}
 
 	s := &server{opts: opts, curDir: opts.Dir, ep: opts.Endpoints}
+	if h, err := plugin.DefaultHost(); err != nil {
+		log.Printf("plugins are unavailable: %v", err)
+	} else {
+		s.plugins = h
+		defer h.Close()
+		go agent.SyncPlugins(h) // starting them can take seconds; don't hold up the window
+	}
 	// The backend's own log also feeds the Console (it still goes to stderr,
 	// where the Electron shell and a terminal user see it).
 	log.SetOutput(io.MultiWriter(os.Stderr, logWriter{s.console()}))
@@ -161,6 +169,8 @@ type server struct {
 	curDyn    app.Dynamic     // dynamic-analysis level for the open target (off by default; dynamic.go)
 
 	skillsOn []skills.Skill // agent skills the analyst switched on (/skill; skills.go). Not tied to a target; never persisted
+
+	plugins *plugin.Host // plugins the analyst switched on (plugins.go); nil = none
 
 	conOnce sync.Once
 	con     *console // the Console's log ring (console.go); use s.console()
@@ -334,6 +344,7 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.HandleFunc("/api/version", s.handleVersion)
 	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/prefs", s.handlePrefs)
 	mux.HandleFunc("/api/key", s.handleKey)
 	mux.HandleFunc("/api/models", s.handleModels)
 	mux.HandleFunc("/api/model", s.handleAddModel)
@@ -347,6 +358,8 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/sample", s.handleSample)
 	mux.HandleFunc("/api/dynamic", s.handleDynamic)
 	mux.HandleFunc("/api/skills", s.handleSkills)
+	mux.HandleFunc("/api/plugins", s.handlePlugins)
+	mux.HandleFunc("/api/plugins/icon", s.handlePluginIcon)
 	mux.HandleFunc("/api/console", s.handleConsole)
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/crew", s.handleCrew)

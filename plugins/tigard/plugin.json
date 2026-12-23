@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "tigard",
+  "name": "Tigard",
+  "version": "0.1.0",
+  "author": "OpenBin",
+  "description": "Uses a Tigard to listen to a device's UART console and copy the firmware off its SPI flash chip.",
+  "platforms": ["linux"],
+  "requires": ["python3", "flashrom"],
+  "permissions": [
+    "Use the Tigard over USB, which puts signals on whatever it is wired to",
+    "Run flashrom to identify and read flash chips",
+    "Save logs and firmware dumps on this computer; console text it captures is sent to your LLM provider",
+    "It does not type into a console, and does not write or erase a chip"
+  ],
+  "devices": [{"usb": "0403:6010", "product": "Tigard", "name": "Tigard"}],
+  "server": {"command": "python3", "args": ["${PLUGIN_DIR}/server/server.py"]},
+  "tools": {
+    "status": {"access": "read"},
+    "uart_listen": {"access": "read", "timeoutSec": 150},
+    "uart_detect_baud": {"access": "read", "timeoutSec": 120},
+    "flash_id": {"access": "read", "timeoutSec": 150},
+    "flash_dump": {"access": "read", "timeoutSec": 3100}
+  }
+}

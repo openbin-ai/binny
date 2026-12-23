@@ -42,7 +42,7 @@ func (s *server) askTarget(id string) (*askTarget, error) {
 		return nil, fmt.Errorf("there is no crew member %q — the crew: %s", id, strings.Join(names, ", "))
 	}
 	kind := s.targetKind()
-	if kind == "" {
+	if kind == "" && role.Plugin == "" {
 		return nil, fmt.Errorf("open a target first — %s needs something to look at (Open, or Cloud for a project)", role.Name)
 	}
 	defs, reads, _ := s.roleToolDefs(role)

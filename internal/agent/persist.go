@@ -143,6 +143,8 @@ func RestoreEngine(sess *app.Session, client *api.Client, st EngineState) (*Engi
 	registerOutputTools(reg, inv, client, sess.Project, sess.Mode)
 	registerExtractionTools(reg, inv, sess, nil)
 	registerSampleTools(reg, sess, tb)
+	reg = tools.Merge(sess.Plugins.Tools(), reg)
+	SyncPlugins(sess.Plugins)
 	if st.Sample != nil {
 		// The interrupted session was looking at an extra sample — re-point
 		// the read tools at it so BINNY resumes on the same binary. The signed

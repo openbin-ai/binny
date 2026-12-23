@@ -9,6 +9,8 @@ import (
 )
 
 func TestRunReportsListenURL(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // not the plugins installed on this machine
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	urlCh := make(chan string, 1)

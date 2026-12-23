@@ -75,8 +75,16 @@ func (s *server) handleCrew(w http.ResponseWriter, r *http.Request) {
 		for _, k := range ro.Kinds {
 			d.Kinds = append(d.Kinds, string(k))
 		}
-		// A crew member whose art hasn't shipped falls back to an initial.
-		if _, err := webFS.Open("web/" + ro.Avatar); err != nil {
+		if ro.PluginID != "" {
+			// A plugin's member wears the plugin's icon, or an initial.
+			d.Avatar = ""
+			if s.plugins != nil {
+				if p, err := s.plugins.Store.Get(ro.PluginID); err == nil {
+					d.Avatar, _ = s.pluginIconURL(p)
+				}
+			}
+		} else if _, err := webFS.Open("web/" + ro.Avatar); err != nil {
+			// A crew member whose art hasn't shipped falls back to an initial.
 			d.Avatar = ""
 		}
 		out = append(out, d)
@@ -664,6 +672,9 @@ func (s *server) cantRun(role agent.Role, kind api.ProjectKind, toolCount int) s
 	}
 	if role.NeedsSandbox && s.samplePath() == "" {
 		return "no raw sample attached — use Attach sample, then try again"
+	}
+	if toolCount == 0 && role.Plugin != "" {
+		return fmt.Sprintf("the %s plugin isn't running — /plugin shows why", role.Plugin)
 	}
 	if toolCount == 0 {
 		return fmt.Sprintf("none of %s's tools exist for a %s target", role.Name, kind)

@@ -46,6 +46,7 @@ var slashCommands = []slashCmd{
 	{"/switch", "point BINNY's read tools at another sample (#, label, or primary)", true},
 	{"/workspace", "show/set the sandbox workspace mounted at /work", true},
 	{"/skill", "use an installed agent skill (SKILL.md): no argument lists them, <name> switches one on, off [name] switches off", true},
+	{"/plugin", "add-ons that drive hardware: no argument lists them; install <file.bar>, on <id>, off <id>, remove <id>", true},
 	{"/dynamic", "allow running the sample under emulation (on | user | android | off) — off by default", true},
 	{"/refresh", "drop this project's cached analysis blob (re-fetch next time)", false},
 	{"/model", "switch model/provider (no arg opens the picker)", true},

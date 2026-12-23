@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BINNY Desktop</title>
 <link rel="icon" type="image/png" href="favicon.png">
+<script>try{ const t=localStorage.getItem("binny.theme"); if(t==="light"||t==="dark") document.documentElement.dataset.theme=t; }catch{}</script>
 <style>
   /* BINNY palette — amber on zinc (openbin.ai brand) */
   :root{
@@ -27,10 +28,49 @@
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
-  body{background:var(--bg);color:var(--fg);font-family:var(--sans);display:flex;flex-direction:column;overflow:hidden;-webkit-font-smoothing:antialiased}
+  body{background:var(--bg);color:var(--fg);font-family:var(--sans);display:flex;overflow:hidden;-webkit-font-smoothing:antialiased}
 
-  /* top bar */
-  header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border);background:var(--panel);flex-wrap:wrap} /* taste-skill-ignore: app-screen panel separator */
+  /* sidebar: chats, files, panels and settings. Collapses to a strip of icons */
+  #side{width:244px;flex:none;display:flex;flex-direction:column;min-height:0;overflow-y:auto;overflow-x:hidden;padding:8px;gap:1px;border-right:1px solid var(--border);background:var(--panel)} /* taste-skill-ignore: app-screen panel separator */
+  #side .brand{display:flex;align-items:center;gap:8px;min-height:36px;margin-bottom:8px}
+  #side .brand .logo{flex:1;min-width:0;padding-left:2px}
+  .nav{display:flex;align-items:center;gap:10px;width:100%;min-height:32px;flex:none;padding:6px 9px;border:1px solid transparent;background:transparent;text-align:left;white-space:nowrap}
+  .nav:hover{background:var(--panel2);border-color:transparent}
+  .nav.on{background:var(--active);border-color:transparent;font-weight:500}
+  .nav svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;color:var(--muted)}
+  .nav.on svg,.nav:hover svg{color:var(--fg)}
+  .nav .lb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  #newChatBtn{border-color:var(--border);background:var(--panel2);margin-bottom:4px}
+  #newChatBtn:hover{border-color:var(--accent)}
+  #sideToggle{width:34px;flex:none}
+  .navh{flex:none;padding:14px 9px 4px;font-size:11px;font-weight:600;color:var(--muted)}
+  #historyList{flex:1 1 auto;min-height:130px;overflow-y:auto}
+  #chatsBtn{display:none}
+  .navgrp{flex:none;display:flex;flex-direction:column;gap:1px;padding-top:8px;margin-top:8px;border-top:1px solid var(--border)} /* taste-skill-ignore: app-screen section separator */
+  body.mini #side{width:51px}
+  body.mini #side .logo,body.mini #side .lb,body.mini #side .navh,body.mini #historyList{display:none}
+  body.mini #chatsBtn{display:flex}
+  body.mini #historyGap{flex:1}
+  body.mini .nav{position:relative;padding:6px 8px}
+  body.mini .nav .cnt{position:absolute;top:-1px;right:0;margin:0;font-size:10px;line-height:1.3;padding:0 3px;border-radius:4px;background:var(--panel)}
+  #work{flex:1;min-width:0;display:flex;flex-direction:column}
+  button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  #side .nav:focus-visible,.histrow button:focus-visible{outline-offset:-2px}
+
+  /* top bar: what this run looks for, and which model does it. One line, always */
+  header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border);background:var(--panel)} /* taste-skill-ignore: app-screen panel separator */
+  header>*{flex:none}
+  header .grow{flex:1 1 0}
+  #missionBtn{flex:0 1 auto;min-width:72px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #modelPick{flex:0 1 auto;min-width:110px;max-width:280px;text-overflow:ellipsis}
+  @media (max-width:960px){ .meter .sess{display:none} }
+  @media (max-width:800px){
+    .meter{display:none} header{gap:6px;padding:8px}
+    /* open, the sidebar covers the chat instead of squeezing it */
+    body:not(.mini) #side{position:fixed;inset:0 auto 0 0;z-index:45;box-shadow:0 12px 30px rgba(0,0,0,.4)} /* taste-skill-ignore: floats over the page */
+    body:not(.mini) #work{margin-left:51px}
+  }
+  @media (max-width:480px){ #missionBtn{min-width:56px} #modelPick{min-width:64px} }
   .logo{display:flex;align-items:center;gap:9px}
   .logo .mark{height:28px;width:28px;background:#0b0d12;border-radius:7px;padding:3px}
   .logo .wm{font-family:var(--mono);font-weight:600;font-size:13px;letter-spacing:.16em;text-transform:uppercase;color:var(--fg)} /* taste-skill-ignore: code/ID/brand mono, allowed on app screens */
@@ -45,7 +85,7 @@
   .seg button.on{background:var(--active);color:var(--fg)}
   .chips{display:flex;gap:6px;flex-wrap:wrap}
   .chip.on{background:var(--chip-bg);color:var(--chip-ink);border-color:var(--chip-bd)}
-  /* focus dropdown (multi-select) — keeps the navbar to one line */
+  /* focus dropdown (multi-select) */
   .focus{position:relative}
   #focusBtn.on{background:var(--chip-bg);color:var(--chip-ink);border-color:var(--chip-bd)}
   .focus-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:40;min-width:260px;max-height:320px;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:6px;box-shadow:0 12px 30px rgba(0,0,0,.4);display:grid;grid-template-columns:1fr 1fr;gap:1px} /* popover floats — shadow allowed taste-skill-ignore */
@@ -57,22 +97,29 @@
   .meter{font-size:12px;color:var(--muted);white-space:nowrap}
   .meter b{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
   .meter.warn b.ctx{color:var(--accent)} .meter.over b.ctx{color:var(--err)}
-  /* settings dropdown (single column with fields) */
-  .focus-menu.menu1{grid-template-columns:1fr;min-width:250px;gap:2px}
+  /* settings dialog */
   .fld{display:flex;flex-direction:column;gap:5px;padding:7px 8px;font-size:12px;color:var(--muted)}
   .fld input{font-size:13px;color:var(--fg);background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:6px 8px;font-variant-numeric:tabular-nums}
   .fld input:focus{outline:none;border-color:var(--accent)}
   .menu-btn{margin:6px 8px 2px;background:var(--panel2);border:1px solid var(--border);border-radius:6px;padding:8px;font-size:13px;color:var(--fg);cursor:pointer}
   .menu-btn:hover{border-color:var(--accent)}
   .menu-note{padding:4px 9px 8px;font-size:11px;color:var(--muted);line-height:1.4}
-  /* history list */
-  #historyMenu{min-width:300px}
-  .histrow{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer}
+  .setrow{padding:12px 0;border-bottom:1px solid var(--border)} /* taste-skill-ignore: app-screen list separator */
+  .setrow:first-child{padding-top:0} .setrow:last-child{border-bottom:0;padding-bottom:0}
+  .setrow .fld{padding:0;color:var(--fg);font-size:13px;font-weight:600}
+  .setrow .fld input,.setrow .fld select{max-width:240px;font-weight:400}
+  .setrow .menu-note{padding:5px 0 0;font-size:12px}
+  .setrow .menu-note.err{color:var(--err)} .setrow .menu-note.ok{color:var(--ok)}
+  .setrow .menu-btn{margin:0}
+  /* chat list */
+  .histrow{display:flex;align-items:center;border-radius:6px}
   .histrow:hover{background:var(--panel2)}
   .histrow.cur{background:var(--active)}
-  .histrow .ht{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .histrow .hd{font-size:11px;color:var(--muted);white-space:nowrap}
-  .histrow .hx{font-size:11px;color:var(--muted);padding:0 4px;border:0;background:transparent}
+  .histrow button{border:0;background:transparent}
+  .histrow .ht{flex:1;min-width:0;padding:7px 4px 7px 9px;font-size:12.5px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .histrow .hx{flex:none;padding:4px 8px;font-size:15px;line-height:1;color:var(--muted);opacity:0}
+  .histrow:hover .hx,.histrow:focus-within .hx{opacity:1}
+  @media (hover:none){ .histrow .hx{opacity:1} }
   .histrow .hx:hover{color:var(--err)}
   /* artifact cards */
   .artifact{border:1px solid var(--border);border-radius:8px;background:var(--panel2);overflow:hidden}
@@ -115,7 +162,7 @@
   #consoleOut:not(.verbose) .cl.debug{display:none}
   #consoleOut.f-server .cl:not([data-src=server]),#consoleOut.f-model .cl:not([data-src=model]),#consoleOut.f-tool .cl:not([data-src=tool]),
   #consoleOut.f-sandbox .cl:not([data-src=sandbox]),#consoleOut.f-emu .cl:not([data-src=emu]),#consoleOut.f-mission .cl:not([data-src=mission]){display:none}
-  #conBadge{margin-left:5px;font-size:11px;color:var(--err)}
+  #conBadge{font-size:11px;color:var(--err)}
   .drawer{position:relative;width:300px;flex:none;border-right:1px solid var(--border);background:var(--panel);display:none;flex-direction:column;min-height:0} /* taste-skill-ignore: app-screen panel separator */
   .drawer.open{display:flex}
   #codeDrawer{width:520px;border-right:0;border-left:1px solid var(--border)} /* taste-skill-ignore: app-screen panel separator */
@@ -183,7 +230,7 @@
   .sev-medium{background:var(--warn)} .sev-low{background:#38bdf8} .sev-info{background:#7f8da3;color:#fff}
   .finding.s-critical{border-left-color:#ff5c7a} .finding.s-high{border-left-color:#ff8a5c}
   .finding.s-medium{border-left-color:var(--warn)} .finding.s-low{border-left-color:#38bdf8} .finding.s-info{border-left-color:#7f8da3}
-  #findCount{margin-left:5px;font-size:11px;color:var(--muted)}
+  #findCount,#artCount{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
   .empty{color:var(--muted);text-align:center;margin-top:11vh;padding:0 20px}
   .empty .hero-mark{width:56px;height:56px;opacity:.95;margin-bottom:14px}
   .empty h1{font-weight:600;font-size:24px;letter-spacing:-.01em;margin:.2em 0;color:var(--fg)}
@@ -284,6 +331,17 @@
   /* on a tool card the ring is the call's status, not the accent */
   .tool-card .av{width:18px;height:18px;font-size:9px;box-shadow:0 0 0 2px var(--warn)}
   .tool-card.ok .av{box-shadow:0 0 0 2px var(--ok)} .tool-card.fail .av{box-shadow:0 0 0 2px var(--err)}
+  .av.plug{background-size:cover}
+  /* plugins window */
+  .plg{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--border);border-radius:8px}
+  .plg .pico{flex:none;width:40px;height:40px;border-radius:8px;background:var(--panel2) center/cover no-repeat;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--muted)}
+  .plg .pn{flex:1;min-width:0}
+  .plg .pn .t{font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .plg .pn .s{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4;overflow-wrap:anywhere}
+  .plg .pn .err{color:var(--err)}
+  .plg .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .plg .acts button{font-size:12px;padding:5px 10px}
+  .badge.on{color:var(--ok);border-color:var(--ok)}
   /* welcome lineup */
   .lineup{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;max-width:680px;margin:22px auto 0;text-align:left}
   .lineup .lu{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
@@ -384,8 +442,35 @@
 </style>
 </head>
 <body>
+<nav id="side" aria-label="Menu">
+  <div class="brand">
+    <div class="logo"><img class="mark" src="binny-mark.png" alt="BINNY"><span class="wm">BINNY</span></div>
+    <button class="nav" id="sideToggle" type="button" title="Collapse the menu (Ctrl+B)" aria-label="Collapse or expand the menu" aria-controls="side"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+  </div>
+  <button class="nav" id="newChatBtn" type="button" title="Start a new conversation"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg><span class="lb">New chat</span></button>
+  <button class="nav" id="openApk" type="button" title="Analyze a local file — a binary (.exe/.elf/Mach-O) or an APK"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.5v-9h4l1.5 2H14v7z"/></svg><span class="lb">Open file</span></button>
+  <button class="nav" id="cloudBtn" type="button" title="Sign in and open one of your cloud projects"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 12.5a3 3 0 0 1-.3-6 4 4 0 0 1 7.6.9 2.6 2.6 0 0 1-.3 5.1z"/></svg><span class="lb">Cloud projects</span></button>
+  <button class="nav" id="sampleBtn" type="button" title="Attach the raw file for this target" style="display:none"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 5.5 6.7 10.3a1.2 1.2 0 0 0 1.7 1.7l5-5a2.6 2.6 0 0 0-3.7-3.7l-5.2 5.2a4 4 0 0 0 5.6 5.6l2.4-2.4"/></svg><span class="lb">Attach sample</span></button>
+  <button class="nav" id="chatsBtn" type="button" title="Show your chats"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3h11v8h-6l-3 2.5V11h-2z"/></svg><span class="lb">Chats</span></button>
+  <div id="historyList"></div>
+  <div id="historyGap"></div>
+  <div class="navgrp" role="group" aria-label="Panels">
+    <button class="nav" id="tExplorer" type="button" title="Explorer: the files of what is open"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5v10h4M3 6h4M9 4.5h5v3H9zM9 11h5v3H9z"/></svg><span class="lb">Explorer</span></button>
+    <button class="nav" id="tCode" type="button" title="Code: the open file or function"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4"/></svg><span class="lb">Code</span></button>
+    <button class="nav" id="tBinary" type="button" title="Binary: functions, strings and imports" style="display:none"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5h7v7h-7zM6.5 1.5v3M9.5 1.5v3M6.5 11.5v3M9.5 11.5v3M1.5 6.5h3M1.5 9.5h3M11.5 6.5h3M11.5 9.5h3"/></svg><span class="lb">Binary</span></button>
+    <button class="nav" id="tFindings" type="button" title="Findings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 14V2.5M4 3h8.5L10.5 6l2 3H4"/></svg><span class="lb">Findings</span><span id="findCount" class="cnt"></span></button>
+    <button class="nav" id="tArtifacts" type="button" title="Artifacts: scripts and rules BINNY wrote"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 14 5v6l-6 3.5L2 11V5zM2 5l6 3.5L14 5M8 8.5v6"/></svg><span class="lb">Artifacts</span><span id="artCount" class="cnt"></span></button>
+    <button class="nav" id="tReport" type="button" title="Report draft"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 1.5h6l3 3v10h-9zM5.5 7h5M5.5 9.5h5M5.5 12h3"/></svg><span class="lb">Report</span></button>
+    <button class="nav" id="tPlugins" type="button" title="Plugins: add-ons that drive hardware, such as a Flipper Zero or a Tigard"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5v3M10 1.5v3M4 4.5h8v3a4 4 0 0 1-8 0zM8 11.5v3"/></svg><span class="lb">Plugins</span></button>
+    <button class="nav" id="tConsole" type="button" title="Console: what the backend is doing — model calls, tool calls, sandbox and emulator output (Ctrl+`)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 2.5h13v11h-13zM4 6l2 2-2 2M8 10.5h3.5"/></svg><span class="lb">Console</span><span id="conBadge" class="cnt"></span></button>
+  </div>
+  <div class="navgrp"><button class="nav" id="settingsBtn" type="button" title="Settings: context window, API keys, models, theme"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h6M12 4.5h2M2 11.5h2M8 11.5h6"/><circle cx="10" cy="4.5" r="2"/><circle cx="6" cy="11.5" r="2"/></svg><span class="lb">Settings</span></button></div>
+</nav>
+<input type="file" id="apkInput" style="display:none">
+<input type="file" id="sampleInput" style="display:none">
+
+<div id="work">
 <header>
-  <div class="logo"><img class="mark" src="binny-mark.png" alt="BINNY"><span class="wm">BINNY<span class="sfx">·Desktop</span></span></div>
   <div class="seg" id="modeSeg">
     <button data-mode="MALWARE" class="on">Malware</button>
     <button data-mode="VULN_RESEARCH">Vuln</button>
@@ -396,38 +481,8 @@
   </div>
   <button id="missionBtn" type="button" title="The crew and the mission Investigate runs: pick one, or build your own">Mission</button>
   <div class="grow"></div>
-  <button id="newChatBtn" type="button" title="Start a new conversation">New</button>
-  <div class="focus" id="history">
-    <button id="historyBtn" type="button" title="Past conversations">History</button>
-    <div class="focus-menu menu1" id="historyMenu" hidden></div>
-  </div>
-  <span id="meter" class="meter" title="Tokens — context size · session total" hidden></span>
-  <div class="focus" id="settings">
-    <button id="settingsBtn" type="button" title="Token budget & response limit">Settings</button>
-    <div class="focus-menu menu1" id="settingsMenu" hidden>
-      <label class="fld">Max response tokens<input id="setMaxTok" type="number" min="256" max="32768" step="256" value="8192"></label>
-      <label class="fld">Context budget (tokens)<input id="setBudget" type="number" min="4000" step="1000" value="128000"></label>
-      <button id="compactBtn" class="menu-btn" type="button">Compact context now</button>
-      <div class="menu-note" id="compactNote">Summarize the conversation to free up the window.</div>
-      <button id="keysBtn" class="menu-btn" type="button">API keys…</button>
-      <div class="menu-note">Add your own provider key (Anthropic, OpenAI, …) to use cloud models. No openbin account needed.</div>
-    </div>
-  </div>
-  <button id="cloudBtn" title="Sign in and open one of your cloud projects">Cloud</button>
-  <button id="openApk" title="Analyze a local file — a binary (.exe/.elf/Mach-O) or an APK">Open</button>
-  <input type="file" id="apkInput" style="display:none">
-  <button id="sampleBtn" style="display:none" title="Attach the raw file for this target so BINNY can run tools against the real bytes (strings, readelf, decryptors)">Attach sample</button>
-  <input type="file" id="sampleInput" style="display:none">
-  <select id="modelPick" title="model"></select>
-  <button id="addModelBtn" title="Add a model (e.g. a newer one) or a custom OpenAI-compatible endpoint">＋</button>
-  <button id="tExplorer">Explorer</button>
-  <button id="tCode">Code</button>
-  <button id="tBinary" style="display:none">Binary</button>
-  <button id="tFindings">Findings<span id="findCount"></span></button>
-  <button id="tArtifacts">Artifacts<span id="artCount"></span></button>
-  <button id="tReport">Report</button>
-  <button id="tConsole" title="Console: what the backend is doing — model calls, tool calls, sandbox and emulator output (Ctrl+`)">Console<span id="conBadge"></span></button>
-  <button id="tTheme" title="theme">◐</button>
+  <span id="meter" class="meter" title="Tokens in the conversation now, out of your context window · total this session" hidden></span>
+  <select id="modelPick" title="Model — BINNY starts with the one you picked last" aria-label="Model"></select>
 </header>
 
 <main>
@@ -518,6 +573,37 @@
   <div id="consoleOut"><div class="empty">Nothing yet. Model calls, tool calls, sandbox commands and emulator runs show up here as they happen.</div></div>
 </section>
 
+</div><!-- #work -->
+
+<div class="overlay" id="settingsModal">
+  <div class="modal" role="dialog" aria-label="Settings">
+    <div class="mhead"><b>Settings</b><div class="grow"></div><button id="settingsClose" type="button">Close</button></div>
+    <div class="mbody">
+      <div class="setrow">
+        <label class="fld">Context window (tokens)<input id="setBudget" type="number" min="4000" max="10000000" step="1000" list="budgets" value="128000"></label>
+        <datalist id="budgets"><option value="32000"><option value="128000"><option value="200000"><option value="1000000"></datalist>
+        <div class="menu-note" id="budgetNote"></div>
+      </div>
+      <div class="setrow">
+        <label class="fld">Longest reply (tokens)<input id="setMaxTok" type="number" min="256" max="32768" step="256" value="8192"></label>
+        <div class="menu-note" id="maxTokNote"></div>
+      </div>
+      <div class="setrow">
+        <button id="compactBtn" class="menu-btn" type="button">Compact this chat</button>
+        <div class="menu-note" id="compactNote">Replaces the conversation BINNY carries with a summary, to free up the context window.</div>
+      </div>
+      <div class="setrow">
+        <button id="keysBtn" class="menu-btn" type="button">API keys…</button>
+        <button id="addModelBtn" class="menu-btn" type="button">Models and endpoints…</button>
+        <div class="menu-note" id="modelNote"></div>
+      </div>
+      <div class="setrow">
+        <label class="fld">Theme<select id="setTheme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="overlay" id="cloudModal">
   <div class="modal">
     <div class="mhead">
@@ -545,6 +631,17 @@
     <div class="mbody" id="missionBody"></div>
   </div>
 </div>
+
+<div class="overlay" id="pluginsModal">
+  <div class="modal" role="dialog" aria-label="Plugins">
+    <div class="mhead"><b>Plugins</b><div class="grow"></div><button id="pluginsClose" type="button">Close</button></div>
+    <div class="mbody">
+      <div class="plist" id="pluginList"></div>
+      <div class="menu-note" style="padding:12px 0 0">Install one with <code>/plugin install &lt;file.bar&gt;</code> in the chat. A plugin is a program that runs on this computer with your access: only switch on plugins whose author you trust.</div>
+    </div>
+  </div>
+</div>
+<input type="file" id="pluginIconInput" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none">
 
 <div class="overlay" id="keysModal">
   <div class="modal">
@@ -618,7 +715,33 @@ function updateFocusBtn(){
 $("#focusBtn").onclick = e=>{ e.stopPropagation(); const m=$("#focusMenu"); m.hidden = !m.hidden; };
 document.addEventListener("click", e=>{ if(!$("#focus").contains(e.target)) $("#focusMenu").hidden = true; });
 
+/* ---- preferences: kept by the server in BINNY's own config file ---- */
+let prefs = {};
+async function loadPrefs(){
+  try{ prefs = await api("/api/prefs"); }catch{}
+  if(prefs.contextBudget) state.budget = prefs.contextBudget;
+  if(prefs.maxTokens) state.maxTokens = prefs.maxTokens;
+  if(state.tok.sess) updateMeter();
+}
+async function savePrefs(p){ await postJSON("/api/prefs", p); Object.assign(prefs, p); }
+
 /* ---- model picker ---- */
+// chooseModel switches to option i and remembers it, here and in the terminal UI.
+function chooseModel(i){
+  const pick = $("#modelPick"), o = pick._opts[i];
+  pick.value = i; state.model = o;
+  savePrefs({providerId:o.providerId||"", baseURL:o.baseURL||"", model:o.model})
+    .catch(e=>addMsg("err","Using "+o.label+" now, but it couldn't be saved as your default: "+(e.message||e)));
+}
+// startModel finds the remembered model: exactly, else that provider's first
+// one. Without either (key removed, local server down) it is the first there is.
+function startModel(opts){
+  let i = -1;
+  if(prefs.baseURL) i = opts.findIndex(o=>o.baseURL===prefs.baseURL && o.model===prefs.model);
+  if(i<0 && prefs.providerId) i = opts.findIndex(o=>o.providerId===prefs.providerId && o.model===prefs.model);
+  if(i<0 && prefs.providerId) i = opts.findIndex(o=>o.providerId===prefs.providerId);
+  return Math.max(i, 0);
+}
 async function loadModels(preferLabel){
   const pick = $("#modelPick");
   pick.innerHTML = "";
@@ -630,8 +753,12 @@ async function loadModels(preferLabel){
   } catch {}
   try {
     const {providers} = await api("/api/config");
-    for(const p of (providers||[])) if(p.ready) for(const m of (p.models||[]))
-      opts.push({label:`${p.id}: ${m}`, providerId:p.id, model:m});
+    for(const p of (providers||[])) if(p.ready){
+      const ms = [...(p.models||[])];
+      // The terminal UI can pick a model that isn't in the provider's list.
+      if(p.id===prefs.providerId && !prefs.baseURL && prefs.model && !ms.includes(prefs.model)) ms.push(prefs.model);
+      for(const m of ms) opts.push({label:`${p.id}: ${m}`, providerId:p.id, model:m});
+    }
   } catch {}
   if(!opts.length){
     const o = document.createElement("option");
@@ -642,10 +769,13 @@ async function loadModels(preferLabel){
     const el = document.createElement("option"); el.value = i; el.textContent = o.label; pick.appendChild(el);
   });
   pick._opts = opts;
-  let sel = 0;
-  if(preferLabel){ const i = opts.findIndex(o=>o.label===preferLabel); if(i>=0) sel=i; }
+  pick.onchange = () => chooseModel(pick.value|0);
+  const want = preferLabel ? opts.findIndex(o=>o.label===preferLabel) : -1;
+  if(want>=0){ chooseModel(want); return; }
+  // Re-listing (a key was added) keeps the model in use; the start uses the saved one.
+  const cur = state.model ? opts.findIndex(o=>o.label===state.model.label) : -1;
+  const sel = cur>=0 ? cur : startModel(opts);
   pick.value = sel; state.model = opts[sel];
-  pick.onchange = () => state.model = pick._opts[pick.value|0];
 }
 
 /* ---- mode + focus ---- */
@@ -665,11 +795,33 @@ $("#tFindings").onclick = ()=>toggle("#findingsDrawer","#tFindings");
 $("#tArtifacts").onclick= ()=>toggle("#artifactsDrawer","#tArtifacts");
 $("#tReport").onclick   = ()=>{ $("#report").textContent = buildReport(); toggle("#reportDrawer","#tReport"); };
 
+/* ---- sidebar ---- */
+function setMini(on, keep){
+  document.body.classList.toggle("mini", on);
+  const b = $("#sideToggle"); b.setAttribute("aria-expanded", String(!on)); b.title = (on ? "Expand" : "Collapse")+" the menu (Ctrl+B)";
+  if(keep) try{ localStorage.setItem("binny.side", on ? "mini" : "full"); }catch{}
+}
+const narrow = matchMedia("(max-width:800px)");
+function setupSide(){
+  let saved = ""; try{ saved = localStorage.getItem("binny.side")||""; }catch{}
+  setMini(narrow.matches || saved==="mini");
+  narrow.onchange = ()=>setMini(narrow.matches || saved==="mini");
+  const flip = ()=>{ const on = !document.body.classList.contains("mini"); if(!narrow.matches) saved = on ? "mini" : "full"; setMini(on, !narrow.matches); };
+  $("#sideToggle").onclick = flip; $("#chatsBtn").onclick = flip;
+  document.addEventListener("keydown", e=>{ if((e.ctrlKey||e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase()==="b"){ e.preventDefault(); flip(); } });
+  // On a narrow window the open menu covers the chat: using it, or clicking away, closes it.
+  document.addEventListener("click", e=>{
+    if(!narrow.matches || document.body.classList.contains("mini")) return;
+    const b = e.target.closest("#side button");
+    if(b ? !["sideToggle","chatsBtn"].includes(b.id) && !b.classList.contains("hx") : !e.target.closest("#side")) setMini(true);
+  });
+}
+
 /* ---- token meter + budget ---- */
 function fmtTok(n){ n=n||0; return n>=1e6 ? (n/1e6).toFixed(1)+"M" : n>=1000 ? (n/1000).toFixed(1)+"k" : ""+n; }
 function updateMeter(){
   const m=$("#meter"); m.hidden=false;
-  m.innerHTML = 'ctx <b class="ctx">'+fmtTok(state.tok.ctx)+'</b> / '+fmtTok(state.budget)+' · <b>'+fmtTok(state.tok.sess)+'</b> used';
+  m.innerHTML = 'ctx <b class="ctx">'+fmtTok(state.tok.ctx)+'</b> / '+fmtTok(state.budget)+'<span class="sess"> · <b>'+fmtTok(state.tok.sess)+'</b> used</span>';
   const r = state.tok.ctx / (state.budget||1);
   m.classList.toggle("warn", r>=0.8 && r<1);
   m.classList.toggle("over", r>=1);
@@ -681,7 +833,7 @@ let artCount=0;
 function addArtifact(a){
   if(artCount===0) $("#artifacts").innerHTML="";
   state.artifacts.push(a); artCount++;
-  $("#tArtifacts").style.display=""; $("#artCount").textContent=" "+artCount;
+  $("#artCount").textContent=artCount;
   const el=document.createElement("div"); el.className="artifact";
   const lang=(a.language||"txt");
   el.innerHTML='<div class="ah"><span class="at"></span><span class="alang"></span><button class="mini" data-act="copy">Copy</button><button class="mini" data-act="dl">Save</button></div><div class="ab"><pre></pre></div>';
@@ -698,10 +850,31 @@ function addArtifact(a){
 }
 
 /* ---- settings + compact ---- */
-$("#settingsBtn").onclick = e=>{ e.stopPropagation(); const m=$("#settingsMenu"); m.hidden=!m.hidden; };
-document.addEventListener("click", e=>{ if(!$("#settings").contains(e.target)) $("#settingsMenu").hidden=true; });
-$("#setMaxTok").onchange = e=>{ const v=parseInt(e.target.value,10); if(v>0) state.maxTokens=v; };
-$("#setBudget").onchange = e=>{ const v=parseInt(e.target.value,10); if(v>0){ state.budget=v; updateMeter(); } };
+const BUDGET_NOTE = "Set this to what your model can hold. The counter at the top warns as a chat gets close to it.";
+const MAXTOK_NOTE = "How much BINNY may write in one go.";
+function note(el, text, cls){ el.textContent = text; el.className = "menu-note"+(cls ? " "+cls : ""); }
+function openSettings(){
+  $("#setBudget").value = state.budget; $("#setMaxTok").value = state.maxTokens;
+  $("#setTheme").value = document.documentElement.dataset.theme;
+  note($("#budgetNote"), BUDGET_NOTE); note($("#maxTokNote"), MAXTOK_NOTE);
+  $("#modelNote").textContent = (state.model ? "Using "+state.model.label+". " : "")+"BINNY starts with the model you picked last.";
+  $("#settingsModal").classList.add("open"); $("#settingsClose").focus();
+}
+function closeSettings(){ $("#settingsModal").classList.remove("open"); }
+$("#settingsBtn").onclick = openSettings;
+$("#settingsClose").onclick = closeSettings;
+$("#settingsModal").addEventListener("click", e=>{ if(e.target===$("#settingsModal")) closeSettings(); });
+$("#settingsModal").addEventListener("keydown", e=>{ if(e.key==="Escape"){ e.stopPropagation(); closeSettings(); $("#settingsBtn").focus(); } });
+// A number is in use only once it is saved, so what you see is what comes back.
+async function saveNumber(inp, noteEl, key, apply){
+  const v = parseInt(inp.value,10);
+  try{
+    if(!(v>0)) throw new Error("Enter a number of tokens, e.g. "+inp.defaultValue+".");
+    await savePrefs({[key]:v}); apply(v); note(noteEl, "Saved.", "ok");
+  }catch(e){ note(noteEl, "Not saved: "+(e.message||e), "err"); }
+}
+$("#setMaxTok").onchange = e=>saveNumber(e.target, $("#maxTokNote"), "maxTokens", v=>{ state.maxTokens = v; });
+$("#setBudget").onchange = e=>saveNumber(e.target, $("#budgetNote"), "contextBudget", v=>{ state.budget = v; updateMeter(); });
 function setCompactNote(t){ $("#compactNote").textContent=t; }
 $("#compactBtn").onclick = compactChat;
 async function compactChat(){
@@ -728,7 +901,7 @@ async function compactChat(){
   state.tok.ctx=0; updateMeter();
   const b=addMsg("assistant","").querySelector(".bubble"); b.style.display="block";
   b.innerHTML=renderMarkdown("**Context compacted** — summarized "+before+" messages. The transcript above stays; BINNY now carries this brief forward:\n\n"+sum);
-  setCompactNote("Compacted "+before+" messages."); $("#settingsMenu").hidden=true;
+  setCompactNote("Compacted "+before+" messages."); closeSettings();
   saveConvo();
 }
 /* ---- console dock: the backend's log, live ---- */
@@ -755,7 +928,7 @@ function conLine(l){
   x.appendChild(document.createTextNode(l.text||"")); row.appendChild(x);
   o.appendChild(row);
   while(o.childElementCount > con.max) o.firstElementChild.remove();
-  if(l.lvl==="error" && !conOpen()){ con.errs++; $("#conBadge").textContent = " "+con.errs; }
+  if(l.lvl==="error" && !conOpen()){ con.errs++; $("#conBadge").textContent = con.errs; }
 }
 function conConnect(){
   if(con.es) con.es.close();
@@ -830,7 +1003,7 @@ function setupConsole(){
 function toggle(drawer, btn){ $(drawer).classList.toggle("open"); $(btn).classList.toggle("on", $(drawer).classList.contains("open")); }
 
 /* ---- API keys (BYOK, no account needed) ---- */
-$("#keysBtn").onclick = ()=>{ $("#settingsMenu").hidden=true; openKeys(); };
+$("#keysBtn").onclick = ()=>{ closeSettings(); openKeys(); };
 $("#keysClose").onclick = ()=>$("#keysModal").classList.remove("open");
 $("#keysModal").addEventListener("click", e=>{ if(e.target===$("#keysModal")) $("#keysModal").classList.remove("open"); });
 async function openKeys(){
@@ -883,7 +1056,7 @@ async function setKey(providerId, key, btn){
 }
 
 /* ---- add a model / custom endpoint ---- */
-$("#addModelBtn").onclick = ()=>openModels();
+$("#addModelBtn").onclick = ()=>{ closeSettings(); openModels(); };
 $("#modelsClose").onclick = ()=>$("#modelsModal").classList.remove("open");
 $("#modelsModal").addEventListener("click", e=>{ if(e.target===$("#modelsModal")) $("#modelsModal").classList.remove("open"); });
 
@@ -994,7 +1167,7 @@ function mkInput(label, placeholder, type){
   const i=document.createElement("input"); i.placeholder=placeholder||""; i.autocomplete="off"; i.spellcheck=false; if(type) i.type=type;
   l.appendChild(i); return l;
 }
-$("#tTheme").onclick = ()=>{ const h=document.documentElement; h.dataset.theme = h.dataset.theme==="dark"?"light":"dark"; };
+$("#setTheme").onchange = e=>{ document.documentElement.dataset.theme = e.target.value; try{ localStorage.setItem("binny.theme", e.target.value); }catch{} };
 
 /* ---- file tree ---- */
 async function loadTree(){
@@ -1139,9 +1312,9 @@ async function loadAuth(){
   updateAcct();
 }
 function updateAcct(){
-  const a = auth.account, btn = $("#cloudBtn");
-  if(a && a.loggedIn){ btn.textContent = (a.username||a.email||"Cloud"); btn.classList.add("on"); }
-  else { btn.textContent = "Cloud"; btn.classList.remove("on"); }
+  const a = auth.account, lb = $("#cloudBtn .lb");
+  if(a && a.loggedIn){ lb.textContent = "Cloud · "+(a.username||a.email||"signed in"); }
+  else { lb.textContent = "Cloud projects"; }
 }
 const host = s => s.replace(/^https?:\/\//,"");
 
@@ -1427,7 +1600,7 @@ function placeFinding(el){
 }
 function addFinding(f){
   if(findCount===0) $("#findings").innerHTML = "";
-  findCount++; $("#findCount").textContent = "("+findCount+")";
+  findCount++; $("#findCount").textContent = findCount;
   state.findings.push(f);
   const el = document.createElement("div"); el.dataset.idx = state.findings.length-1;
   paintFinding(el, f); placeFinding(el); // sorted by severity, rejected last
@@ -1540,8 +1713,7 @@ function showSample(sm, hasTarget){
   const b = $("#sampleBtn");
   b.style.display = hasTarget ? "" : "none";
   const on = !!(sm && sm.attached);
-  b.classList.toggle("on", on);
-  b.textContent = on ? "Sample: "+(sm.name.length>22 ? sm.name.slice(0,21)+"…" : sm.name) : "Attach sample";
+  b.querySelector(".lb").textContent = on ? "Sample: "+(sm.name.length>22 ? sm.name.slice(0,21)+"…" : sm.name) : "Attach sample";
   b.title = on ? (sm.path||sm.name)+" — attached; BINNY can run tools against it. Click to replace."
                : "Attach the raw file for this target so BINNY can run tools against the real bytes (strings, readelf, decryptors)";
 }
@@ -1575,7 +1747,7 @@ function setProject(id, name){
 // report (DRAFT — the user reviews/publishes on the web app). Local trees have
 // no backend report, so the button is hidden and /save explains why.
 async function saveReport(){
-  if(!state.projectId){ addMsg("err","Nothing to save to: open a project from your account (Cloud, top-right) first. Local analysis has no backend report — use Download .md."); return; }
+  if(!state.projectId){ addMsg("err","Nothing to save to: open a project from your account (Cloud projects, in the menu) first. Local analysis has no backend report — use Download .md."); return; }
   const sections = buildReportSections();
   if(!sections.length){ addMsg("err","No findings recorded yet — nothing to save."); return; }
   const btn = $("#saveReport"); btn.disabled = true; btn.textContent = "Saving…";
@@ -1846,9 +2018,14 @@ function convoTitle(){ const u=state.messages.find(m=>m.role==="user"); return (
 function saveConvo(){
   if(!state.messages.length && !state.findings.length && !state.artifacts.length && !state.highlights.length) return;
   if(!curConvo) curConvo="c"+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  const cs=loadConvos().filter(c=>c.id!==curConvo);
-  cs.unshift({id:curConvo, title:convoTitle(), ts:Date.now(), mode:state.mode, messages:state.messages, findings:state.findings, artifacts:state.artifacts, highlights:state.highlights, tok:state.tok, verification:state.verification});
+  const all=loadConvos(), old=all.find(c=>c.id===curConvo), cs=all.filter(c=>c!==old);
+  // Opening a chat saves the one before it; only a chat that grew moves up the list.
+  const n = c=>[c.messages,c.findings,c.artifacts,c.highlights].map(x=>(x||[]).length).join();
+  const ts = old && n(old)===n(state) ? old.ts : Date.now();
+  cs.push({id:curConvo, title:convoTitle(), ts, mode:state.mode, messages:state.messages, findings:state.findings, artifacts:state.artifacts, highlights:state.highlights, tok:state.tok, verification:state.verification});
+  cs.sort((a,b)=>b.ts-a.ts);
   saveConvos(cs); try{ localStorage.setItem(CUR_KEY,curConvo); }catch{}
+  renderHistory();
 }
 function resetConvoUI(){
   $("#convo").innerHTML = EMPTY_HTML;
@@ -1859,8 +2036,11 @@ function resetConvoUI(){
   state.findFilter=null; $("#findFilter").hidden=true; hideTrack(); state.run=null; renderLineup();
 }
 function newChat(){
-  saveConvo(); curConvo=null; try{ localStorage.removeItem(CUR_KEY); }catch{}
-  state.messages=[]; state.findings=[]; state.artifacts=[]; state.tok={ctx:0,sess:0}; state.ctxReset=true; state.verification=null; state.lessons=[];
+  saveConvo(); blankChat();
+}
+function blankChat(){
+  curConvo=null; try{ localStorage.removeItem(CUR_KEY); }catch{}
+  state.messages=[]; state.findings=[]; state.artifacts=[]; state.highlights=[]; state.tok={ctx:0,sess:0}; state.ctxReset=true; state.verification=null; state.lessons=[];
   resetConvoUI(); renderHistory();
 }
 function loadConvo(id){
@@ -1879,23 +2059,37 @@ function loadConvo(id){
   if(state.tok.sess) updateMeter();
   renderHistory();
 }
-function relTime(ts){ const s=(Date.now()-ts)/1000; if(s<60)return"just now"; if(s<3600)return Math.floor(s/60)+"m ago"; if(s<86400)return Math.floor(s/3600)+"h ago"; return new Date(ts).toLocaleDateString(); }
-function renderHistory(){
-  const menu=$("#historyMenu"), cs=loadConvos(); menu.innerHTML="";
-  if(!cs.length){ menu.innerHTML='<div class="menu-note">No past conversations yet.</div>'; return; }
-  cs.forEach(c=>{
-    const row=document.createElement("div"); row.className="histrow"+(c.id===curConvo?" cur":"");
-    const t=document.createElement("div"); t.className="ht"; t.textContent=c.title||"Untitled";
-    const d=document.createElement("div"); d.className="hd"; d.textContent=relTime(c.ts);
-    const x=document.createElement("button"); x.className="hx"; x.type="button"; x.textContent="Delete";
-    row.onclick=e=>{ if(e.target===x) return; $("#historyMenu").hidden=true; loadConvo(c.id); };
-    x.onclick=e=>{ e.stopPropagation(); saveConvos(loadConvos().filter(y=>y.id!==c.id)); if(c.id===curConvo) newChat(); else renderHistory(); };
-    row.appendChild(t); row.appendChild(d); row.appendChild(x); menu.appendChild(row);
-  });
+function dayOf(ts){
+  const d = new Date(); d.setHours(0,0,0,0); const days = Math.ceil((d-ts)/864e5);
+  return days<=0 ? "Today" : days===1 ? "Yesterday" : days<=7 ? "Last 7 days" : "Older";
 }
-$("#newChatBtn").onclick = newChat;
-$("#historyBtn").onclick = e=>{ e.stopPropagation(); const m=$("#historyMenu"); m.hidden=!m.hidden; if(!m.hidden) renderHistory(); };
-document.addEventListener("click", e=>{ if(!$("#history").contains(e.target)) $("#historyMenu").hidden=true; });
+// Switching chats mid-reply would put the rest of the reply in the wrong one.
+function chatBusy(){
+  if(state.streaming) say("Chats", "BINNY is still working in this chat. Stop it first, or wait for it to finish.");
+  return state.streaming;
+}
+function renderHistory(){
+  const host=$("#historyList"), cs=loadConvos(), top=host.scrollTop; host.innerHTML="";
+  if(!cs.length){ host.appendChild(mk("div","menu-note","Your chats are kept here, in this browser.")); return; }
+  let day="";
+  cs.forEach(c=>{
+    if(dayOf(c.ts)!==day){ day=dayOf(c.ts); host.appendChild(mk("div","navh",day)); }
+    const title=c.title||"Untitled", row=mk("div","histrow"+(c.id===curConvo?" cur":""));
+    const t=mk("button","ht",title); t.type="button"; t.title=title+"\n"+new Date(c.ts).toLocaleString();
+    if(c.id===curConvo) t.setAttribute("aria-current","true");
+    const x=mk("button","hx","×"); x.type="button"; x.title="Delete this chat"; x.setAttribute("aria-label","Delete chat: "+title);
+    t.onclick=()=>{ if(c.id!==curConvo && !chatBusy()) loadConvo(c.id); };
+    x.onclick=()=>{
+      if(c.id===curConvo && chatBusy()) return;
+      if(!confirm("Delete “"+title+"”? This can't be undone.")) return;
+      saveConvos(loadConvos().filter(y=>y.id!==c.id));
+      if(c.id===curConvo) blankChat(); else renderHistory();
+    };
+    row.appendChild(t); row.appendChild(x); host.appendChild(row);
+  });
+  host.scrollTop=top;
+}
+$("#newChatBtn").onclick = ()=>{ if(!chatBusy()){ newChat(); inputEl.focus(); } };
 function restoreLast(){ let cur; try{ cur=localStorage.getItem(CUR_KEY); }catch{} const cs=loadConvos(); const c=cs.find(x=>x.id===cur)||cs[0]; if(c) loadConvo(c.id); }
 window.addEventListener("beforeunload", saveConvo); // don't lose the current chat on close/refresh
 
@@ -1923,9 +2117,78 @@ function crewOf(id){ return state.crew[id] || {id, name:id||"?", title:"", avata
 function avatarEl(id, size){
   const c = crewOf(id||"binny"), el = mk("span","av"+(size?" "+size:"")+(c.id==="binny"?" cap":""));
   el.style.setProperty("--ac", c.accent); el.title = c.name+(c.title?" — "+c.title:"");
-  if(c.avatar) el.style.backgroundImage = "url("+c.avatar+")"; else el.textContent = (c.name||"?")[0];
+  if(c.avatar){ el.style.backgroundImage = "url("+c.avatar+")"; if(c.avatar.startsWith("/api/plugins/")) el.classList.add("plug"); }
+  else el.textContent = (c.name||"?")[0];
   return el;
 }
+/* ---- plugins ---- */
+// One /plugin command. `on` comes back with `confirm`: the analyst reads what
+// the plugin says it does, and only their yes runs the exact content shown.
+async function pluginCmd(a){
+  const res = await fetch("/api/plugins", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({args:a})});
+  const j = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(j.error || ("Plugin command failed ("+res.status+")."));
+  return j;
+}
+async function pluginOn(id){
+  const j = await pluginCmd(["on", id]);
+  if(!j.confirm) return j;
+  if(!window.confirm(j.lines.join("\n")+"\n\nSwitch it on?")) return null;
+  return pluginCmd(j.confirm);
+}
+let pluginIconFor = "";
+// Everything a plugin says about itself is its author's: text, never markup.
+function renderPlugins(list){
+  const host = $("#pluginList"); host.innerHTML = "";
+  if(!list.length){ host.appendChild(mk("div","menu-note","No plugins installed yet.")); return; }
+  list.forEach(p=>{
+    const row = mk("div","plg"), ico = mk("div","pico");
+    if(p.icon) ico.style.backgroundImage = "url("+p.icon+")"; else ico.textContent = (p.name||p.id||"?")[0].toUpperCase();
+    ico.title = p.customIcon ? "Your icon" : p.icon ? "The icon it ships with" : "No icon";
+    row.appendChild(ico);
+    const pn = mk("div","pn"), t = mk("div","t");
+    t.appendChild(mk("span",null,p.name)); t.appendChild(mk("span","badge",p.version||p.id));
+    const st = {on:"On", off:"Off", changed:"Off — files changed", broken:"Broken"}[p.state] || p.state;
+    t.appendChild(mk("span","badge"+(p.state==="on"?" on":""),st));
+    if(p.plugged!=null) t.appendChild(mk("span","badge",p.plugged?"plugged in":"not plugged in"));
+    pn.appendChild(t);
+    pn.appendChild(mk("div","s"+(p.error?" err":""), p.error || p.description));
+    if(p.member) pn.appendChild(mk("div","s","Crew member: @"+p.member));
+    const acts = mk("div","acts"), btn = (label, fn)=>{ const b = mk("button",null,label); b.type="button"; b.onclick = async ()=>{ b.disabled = true; try{ await fn(); }catch(e){ alert(String(e.message||e)); } b.disabled = false; }; acts.appendChild(b); };
+    if(p.state==="on") btn("Switch off", async ()=>{ const j = await pluginCmd(["off", p.id]); renderPlugins(j.plugins||[]); await loadCrew(); });
+    else if(p.state!=="broken") btn("Switch on…", async ()=>{ const j = await pluginOn(p.id); if(j) renderPlugins(j.plugins||[]); await loadCrew(); });
+    btn(p.customIcon ? "Change icon…" : "Upload icon…", ()=>{ pluginIconFor = p.id; $("#pluginIconInput").click(); });
+    if(p.customIcon) btn("Use its own icon", async ()=>{
+      const r = await fetch("/api/plugins/icon?id="+encodeURIComponent(p.id), {method:"DELETE"}); const j = await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(j.error || "Couldn't reset the icon."); renderPlugins(j.plugins||[]); await loadCrew();
+    });
+    pn.appendChild(acts); row.appendChild(pn); host.appendChild(row);
+  });
+}
+async function openPlugins(){
+  $("#pluginsModal").classList.add("open"); $("#pluginsClose").focus();
+  try{
+    const r = await fetch("/api/plugins"); const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || "Plugins are unavailable.");
+    renderPlugins(j.plugins||[]);
+  }catch(e){ $("#pluginList").innerHTML = ""; $("#pluginList").appendChild(mk("div","menu-note",String(e.message||e))); }
+}
+function closePlugins(){ $("#pluginsModal").classList.remove("open"); }
+$("#tPlugins").onclick = openPlugins;
+$("#pluginsClose").onclick = closePlugins;
+$("#pluginsModal").addEventListener("click", e=>{ if(e.target===$("#pluginsModal")) closePlugins(); });
+$("#pluginsModal").addEventListener("keydown", e=>{ if(e.key==="Escape"){ e.stopPropagation(); closePlugins(); $("#tPlugins").focus(); } });
+$("#pluginIconInput").onchange = async e=>{
+  const f = e.target.files[0], id = pluginIconFor; e.target.value = ""; if(!f || !id) return;
+  if(f.size > 512*1024){ alert("That picture is "+Math.round(f.size/1024)+" KB; an icon can be at most 512 KB."); return; }
+  try{
+    const r = await fetch("/api/plugins/icon?id="+encodeURIComponent(id), {method:"POST", headers:{"Content-Type":f.type||"application/octet-stream"}, body:f});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error || "Couldn't save the icon.");
+    renderPlugins(j.plugins||[]); await loadCrew();
+  }catch(err){ alert(String(err.message||err)); }
+};
+
 async function loadCrew(){
   try{
     const j = await api("/api/crew");
@@ -2483,6 +2746,7 @@ const CMDS = [
   {n:"/sample",      a:"[path]", d:"attach the raw sample (a path on this machine, or pick a file)"},
   {n:"/console",     d:"show or hide the Console — the backend's live log (Ctrl+`)", busy:true},
   {n:"/skill",       a:"[name|off [name]]", d:"use an agent skill installed on this machine (SKILL.md) — no argument lists them", busy:true},
+  {n:"/plugin",      a:"[install|on|off|remove|icon …]", d:"add-ons that drive hardware (Flipper Zero, Tigard, …) — no argument opens the Plugins window", busy:true},
   {n:"/dynamic",     a:"on|user|android|off", d:"let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida — off by default"},
   {n:"/open",        d:"open a local file to analyze — a binary or an APK"},
   {n:"/project",     d:"sign in / open one of your cloud projects"},
@@ -2632,6 +2896,24 @@ async function runSlash(line){
       }catch(e){ say(name, String(e)); }
       break;
     }
+    case "/plugin": case "/plugins": {
+      try{
+        const run = pluginCmd;
+        // Plugin text is someone else's: show it as plain text, never as markup.
+        const show = l => say(name, "```\n"+(l||[]).join("\n").replace(/`/g,"'")+"\n```");
+        const v = (args[0]||"").toLowerCase();
+        if(!v){ openPlugins(); break; }
+        if(v==="icon" && args.length===2){ pluginIconFor = args[1].toLowerCase(); $("#pluginIconInput").click(); break; }
+        // A path may hold spaces; everything after the verb is one argument.
+        const j = await run(["install","add","import"].includes(v) ? [v, args.slice(1).join(" ")] : args);
+        if(j.confirm){
+          if(!window.confirm(j.lines.join("\n")+"\n\nSwitch it on?")){ say(name, "Left off."); break; }
+          show((await run(j.confirm)).lines);
+        } else show(j.lines);
+        await loadCrew();
+      }catch(e){ say(name, String(e.message||e)); }
+      break;
+    }
     case "/dynamic": {
       try{
         const res = await fetch("/api/dynamic", arg ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({level:args[0]})} : undefined);
@@ -2639,7 +2921,7 @@ async function runSlash(line){
         if(!res.ok){ say(name, j.error || ("Couldn't change dynamic analysis ("+res.status+").")); break; }
         say(name, "Dynamic analysis: **"+j.label+"**."
           +(j.on ? "" : "\n\n`/dynamic on` lets Rig run the sample under qemu-system and Renode with GDB attached — offline, in its own container. `/dynamic user` also allows qemu-user, where only the container separates the sample from this machine's kernel. For an APK, `/dynamic android` lets Rig run it in an Android guest (a KVM virtual machine) with Frida attached.")
-          +(j.on ? "\n\nOpen the **Console** (top bar, or `/console`) to watch each run live: the GDB transcript and the emulator's output (or, for an APK, what the Frida script reports) as they are written." : "")
+          +(j.on ? "\n\nOpen the **Console** (in the menu, or `/console`) to watch each run live: the GDB transcript and the emulator's output (or, for an APK, what the Frida script reports) as they are written." : "")
           +(j.needsSample ? "\n\nNo raw sample is attached yet — attach it so there is something to run." : "")
           +(j.warning ? "\n\n"+j.warning : ""));
       }catch(e){ say(name, String(e)); }
@@ -2673,13 +2955,13 @@ async function runSlash(line){
       let hits = opts.filter(o=>o.model.toLowerCase()===q || o.label.toLowerCase()===q);
       if(!hits.length) hits = opts.filter(o=>o.label.toLowerCase().includes(q));
       if(!hits.length){ say(name, "No model matches “"+arg+"”.\n"+modelLines()); break; }
-      pick.value = opts.indexOf(hits[0]); state.model = hits[0];
+      chooseModel(opts.indexOf(hits[0]));
       say(name, "Now using **"+hits[0].label+"**."+(hits.length>1 ? " ("+hits.length+" matched; took the first — be more specific to pick another.)" : ""));
       break;
     }
     case "/key": openKeys(); break;
     case "/endpoint": openModels(); break;
-    case "/settings": setTimeout(()=>{ $("#settingsMenu").hidden = false; }, 0); break; // after the click that ran this, which would close it
+    case "/settings": openSettings(); break;
     case "/budget": {
       if(arg){
         const v = parseTok(arg);
@@ -2754,9 +3036,11 @@ function acceptMenu(run){
 
 /* ---- boot ---- */
 EMPTY_HTML = $("#convo").innerHTML; // capture before any message replaces it
+setupSide();
 setupResizers();
 setupConsole();
-renderFocus(); loadModels(); loadTree(); loadAuth(); loadBinaryPanel(); loadProject();
+renderHistory();
+renderFocus(); loadPrefs().then(()=>loadModels()); loadTree(); loadAuth(); loadBinaryPanel(); loadProject();
 // The crew first, then the saved conversation — its findings name who found them.
 loadCrew().then(()=>{ restoreLast(); loadMissions(); });
 </script>

@@ -267,6 +267,9 @@ func (s *server) chatContext() string {
 	if sk := s.skillContext(); sk != "" {
 		who += "\n\n" + sk
 	}
+	if p := s.plugins.Prompt(); p != "" {
+		who += "\n\n" + p
+	}
 	who += "\n\n" + agent.CaptainCrewBrief()
 	who += "\n- In this app the analyst can also put a question straight to one crew member by starting a message with @name (e.g. `@trace where does the C2 address come from?`) — no mission needed; suggest it when they want one specialist's take. Those exchanges appear in this conversation as `[The analyst asked Name directly] …` followed by `[Name answered] …`: that is the crew member's own reply, not yours — you may build on it, crediting them.\n\n"
 	pid := s.projectID()

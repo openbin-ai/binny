@@ -1,0 +1,4 @@
+{"format":1,"id":"demo","name":"Demo","version":"1.0.0","author":"tests","description":"A fake device.",
+ "permissions":["Nothing real"],
+ "server":{"command":"python3","args":["${PLUGIN_DIR}/server/server.py"]},
+ "tools":{"echo":{"access":"read"},"env":{"access":"read"},"hang":{"access":"read","timeoutSec":1},"fail":{"access":"read"},"send":{"access":"transmit"}}}

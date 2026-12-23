@@ -9,6 +9,7 @@ import (
 
 	"openbin.ai/binny/internal/api"
 	"openbin.ai/binny/internal/config"
+	"openbin.ai/binny/internal/plugin"
 	"openbin.ai/binny/internal/skills"
 )
 
@@ -146,6 +147,9 @@ type Session struct {
 	// session (/skill). Their instructions are added to the system prompt of
 	// BINNY and every crew member. Empty at the start of every session.
 	Skills []skills.Skill
+
+	// Plugins runs the plugins the analyst switched on (/plugin). nil = none.
+	Plugins *plugin.Host
 }
 
 // NewSession builds a session with provider/model resolved from config

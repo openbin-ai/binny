@@ -282,6 +282,7 @@ Type `/` in the prompt for the palette, or `/help` for the full list.
 | `/skip` | end the crew member at work and move the mission on |
 | `/experience` | review the crew's method notes; keep lessons from this run |
 | `/skill [name \| off [name]]` | list installed agent skills (`SKILL.md` folders) and switch one on for this session |
+| `/plugin [install \| on \| off \| remove …]` | add-ons that drive hardware (Flipper Zero, Tigard, …); see [docs/PLUGINS.md](docs/PLUGINS.md) |
 | `/dynamic [on\|user\|android\|off]` | let the crew run the sample under QEMU / Renode with GDB, or an APK in Android with Frida (off by default) |
 | **Samples** | |
 | `/sample <path>` | attach the raw binary (enables extraction) |

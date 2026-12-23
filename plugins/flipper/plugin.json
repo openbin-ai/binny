@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "id": "flipper",
+  "name": "Flipper Zero",
+  "version": "0.2.0",
+  "author": "OpenBin",
+  "description": "Reads a Flipper Zero over USB: its status and the radio, NFC, RFID and infrared captures on its SD card. With a WiFi board running Marauder, it also lists nearby WiFi networks.",
+  "platforms": ["linux"],
+  "requires": ["python3"],
+  "permissions": [
+    "Talk to the Flipper over USB using its own command line",
+    "Read files on the Flipper's SD card; what BINNY reads is sent to your LLM provider, including any saved keys or tags",
+    "Listen for nearby WiFi networks through the Flipper's WiFi board; their names and addresses are sent to your LLM provider too",
+    "For a WiFi scan it puts one small temporary script on the SD card and removes it afterwards",
+    "It does not transmit, and does not change or delete your files on the Flipper"
+  ],
+  "devices": [{"usb": "0483:5740", "product": "Flipper", "name": "Flipper Zero"}],
+  "server": {"command": "python3", "args": ["${PLUGIN_DIR}/server/server.py"]},
+  "tools": {
+    "device_info": {"access": "read"},
+    "list_captures": {"access": "read", "timeoutSec": 180},
+    "list_files": {"access": "read"},
+    "read_file": {"access": "read", "timeoutSec": 180},
+    "summarize_subghz": {"access": "read", "timeoutSec": 180},
+    "wifi_scan": {"access": "read", "timeoutSec": 120}
+  }
+}
