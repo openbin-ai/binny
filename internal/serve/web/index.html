@@ -342,6 +342,16 @@
   .plg .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .plg .acts button{font-size:12px;padding:5px 10px}
   .badge.on{color:var(--ok);border-color:var(--ok)}
+  .badge.warn{color:var(--warn);border-color:var(--warn)}
+  .plg .acts a{font-size:12px;padding:6px 4px;color:var(--fg);text-decoration:underline;text-underline-offset:2px}
+  .ptools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+  .ptools input{flex:1;min-width:160px}
+  .ptools button{font-size:12px;padding:6px 11px}
+  /* a question the analyst must answer: a plugin's consent text, or one call that writes or transmits */
+  #askModal{z-index:60}
+  #askModal pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--sans);font-size:13px;line-height:1.55}
+  #askModal .args{margin-top:12px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);font-family:var(--mono);font-size:12px;max-height:34vh;overflow:auto}
+  #askModal .afoot{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:12px 16px;border-top:1px solid var(--border)} /* taste-skill-ignore: app-screen panel separator */
   /* welcome lineup */
   .lineup{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;max-width:680px;margin:22px auto 0;text-align:left}
   .lineup .lu{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
@@ -634,11 +644,26 @@
 
 <div class="overlay" id="pluginsModal">
   <div class="modal" role="dialog" aria-label="Plugins">
-    <div class="mhead"><b>Plugins</b><div class="grow"></div><button id="pluginsClose" type="button">Close</button></div>
+    <div class="mhead"><b>Plugins</b><div class="seg" id="pluginTabs" role="group" aria-label="Which plugins"><button type="button" data-tab="mine" class="on" aria-pressed="true">Installed</button><button type="button" data-tab="store" aria-pressed="false">openbin.ai</button></div><div class="grow"></div><button id="pluginsClose" type="button">Close</button></div>
     <div class="mbody">
-      <div class="plist" id="pluginList"></div>
-      <div class="menu-note" style="padding:12px 0 0">Install one with <code>/plugin install &lt;file.bar&gt;</code> in the chat. A plugin is a program that runs on this computer with your access: only switch on plugins whose author you trust.</div>
+      <div id="pluginMine">
+        <div class="ptools"><div class="grow"></div><button id="pluginUpdates" type="button">Check for updates</button></div>
+        <div class="plist" id="pluginList"></div>
+      </div>
+      <div id="pluginStore" hidden>
+        <form class="ptools" id="pluginSearch"><input id="pluginQuery" type="text" placeholder="Search plugins" aria-label="Search plugins on openbin.ai" autocomplete="off"><button type="submit">Search</button></form>
+        <div class="plist" id="storeList" aria-live="polite"></div>
+      </div>
+      <div class="menu-note" style="padding:12px 0 0">A plugin is a program that runs on this computer with your access: only switch on plugins whose author you trust. To install a file, type <code>/plugin install &lt;file.bar&gt;</code> in the chat.</div>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="askModal">
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askText">
+    <div class="mhead"><b id="askTitle"></b></div>
+    <div class="mbody"><pre id="askText"></pre><pre class="args" id="askArgs" hidden></pre></div>
+    <div class="afoot"><button id="askNo" type="button"></button><button id="askYes" type="button"></button></div>
   </div>
 </div>
 <input type="file" id="pluginIconInput" accept="image/png,image/jpeg,image/gif,image/webp" style="display:none">
@@ -2122,25 +2147,72 @@ function avatarEl(id, size){
   return el;
 }
 /* ---- plugins ---- */
-// One /plugin command. `on` comes back with `confirm`: the analyst reads what
-// the plugin says it does, and only their yes runs the exact content shown.
+// One question at a time, in a dialog: true, false, or null when `gone` (a
+// promise) ended it first. Everything in it is shown as text. Yes can't be
+// pressed at once, so a click or key meant for something else doesn't count.
+let askQueue = Promise.resolve();
+function askAnalyst(q){
+  const run = askQueue.then(()=>new Promise(done=>{
+    const back = document.activeElement, yes = $("#askYes"), no = $("#askNo"), box = $("#askModal");
+    $("#askTitle").textContent = q.title; $("#askText").textContent = q.text||"";
+    $("#askArgs").textContent = q.args||""; $("#askArgs").hidden = !q.args;
+    yes.textContent = q.yes; no.textContent = q.no; yes.disabled = true;
+    const armed = setTimeout(()=>{ yes.disabled = false; }, 800);
+    let over = false;
+    const end = v=>{ if(over) return; over = true; clearTimeout(armed); box.classList.remove("open"); box.onkeydown = yes.onclick = no.onclick = null; if(back && back.focus) back.focus(); done(v); };
+    yes.onclick = ()=>end(true); no.onclick = ()=>end(false);
+    box.onkeydown = e=>{
+      e.stopPropagation();
+      if(e.key==="Escape") end(false);
+      else if(e.key==="Tab"){ e.preventDefault(); (document.activeElement===no && !yes.disabled ? yes : no).focus(); }
+    };
+    if(q.gone) q.gone.then(()=>end(null));
+    box.classList.add("open"); no.focus();
+  }));
+  askQueue = run.catch(()=>{});
+  return run;
+}
+// Plugin calls that write or transmit wait on the server for a yes. While a
+// run is going the page looks for them and puts each one to the analyst.
+const asked = new Map(); // id -> ends its dialog
+async function pollApprovals(){
+  let list;
+  try{ const r = await fetch("/api/plugins/approvals"); if(!r.ok) return; list = (await r.json()).approvals||[]; }catch{ return; }
+  for(const [id, gone] of asked) if(!list.some(a=>a.id===id)){ asked.delete(id); gone(); }
+  for(const a of list){
+    if(asked.has(a.id)) continue;
+    const gone = new Promise(r=>asked.set(a.id, r));
+    askAnalyst({title: a.access==="transmit" ? "Allow this transmission?" : "Allow this change?",
+      text: a.title+".\nYour answer covers this one call, with exactly this:", args: a.args, yes:"Allow once", no:"Don't allow", gone}).then(async ok=>{
+      if(ok===null) return;
+      try{
+        const r = await fetch("/api/plugins/approvals", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({id:a.id, allow:ok})});
+        if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error || "Your answer didn't reach BINNY.");
+      }catch(e){ alert(String(e.message||e)); }
+    });
+  }
+}
+setInterval(()=>{ if(state.streaming || asked.size) pollApprovals(); }, 1000);
+// One /plugin command. Some come back with `confirm`: the analyst reads what
+// would happen, and only their yes runs exactly what was shown.
 async function pluginCmd(a){
   const res = await fetch("/api/plugins", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({args:a})});
   const j = await res.json().catch(()=>({}));
   if(!res.ok) throw new Error(j.error || ("Plugin command failed ("+res.status+")."));
   return j;
 }
-async function pluginOn(id){
-  const j = await pluginCmd(["on", id]);
+async function pluginRun(a){
+  const j = await pluginCmd(a);
   if(!j.confirm) return j;
-  if(!window.confirm(j.lines.join("\n")+"\n\nSwitch it on?")) return null;
-  return pluginCmd(j.confirm);
+  const publish = j.confirm[0]==="publish";
+  const ok = await askAnalyst({title: j.question, text: j.lines.join("\n"), yes: publish ? "Send" : "Switch on", no: publish ? "Don't send" : "Leave off"});
+  return ok ? pluginCmd(j.confirm) : {...j, lines:[j.declined]};
 }
 let pluginIconFor = "";
 // Everything a plugin says about itself is its author's: text, never markup.
 function renderPlugins(list){
   const host = $("#pluginList"); host.innerHTML = "";
-  if(!list.length){ host.appendChild(mk("div","menu-note","No plugins installed yet.")); return; }
+  if(!list.length){ host.appendChild(mk("div","menu-note","No plugins installed yet. The openbin.ai tab lists the ones you can get.")); return; }
   list.forEach(p=>{
     const row = mk("div","plg"), ico = mk("div","pico");
     if(p.icon) ico.style.backgroundImage = "url("+p.icon+")"; else ico.textContent = (p.name||p.id||"?")[0].toUpperCase();
@@ -2156,7 +2228,7 @@ function renderPlugins(list){
     if(p.member) pn.appendChild(mk("div","s","Crew member: @"+p.member));
     const acts = mk("div","acts"), btn = (label, fn)=>{ const b = mk("button",null,label); b.type="button"; b.onclick = async ()=>{ b.disabled = true; try{ await fn(); }catch(e){ alert(String(e.message||e)); } b.disabled = false; }; acts.appendChild(b); };
     if(p.state==="on") btn("Switch off", async ()=>{ const j = await pluginCmd(["off", p.id]); renderPlugins(j.plugins||[]); await loadCrew(); });
-    else if(p.state!=="broken") btn("Switch on…", async ()=>{ const j = await pluginOn(p.id); if(j) renderPlugins(j.plugins||[]); await loadCrew(); });
+    else if(p.state!=="broken") btn("Switch on…", async ()=>{ const j = await pluginRun(["on", p.id]); renderPlugins(j.plugins||[]); await loadCrew(); });
     btn(p.customIcon ? "Change icon…" : "Upload icon…", ()=>{ pluginIconFor = p.id; $("#pluginIconInput").click(); });
     if(p.customIcon) btn("Use its own icon", async ()=>{
       const r = await fetch("/api/plugins/icon?id="+encodeURIComponent(p.id), {method:"DELETE"}); const j = await r.json().catch(()=>({}));
@@ -2165,7 +2237,59 @@ function renderPlugins(list){
     pn.appendChild(acts); row.appendChild(pn); host.appendChild(row);
   });
 }
+// What openbin.ai lists. Names and descriptions are their authors' too.
+let storeSeq = 0, storeInstalled = {};
+async function loadStore(page){
+  const host = $("#storeList"), seq = ++storeSeq, q = $("#pluginQuery").value.trim();
+  if(!page){ host.innerHTML = ""; host.appendChild(mk("div","menu-note","Loading…")); }
+  try{
+    const r = await fetch("/api/plugins/store?page="+page+"&q="+encodeURIComponent(q)); const j = await r.json().catch(()=>({}));
+    if(seq!==storeSeq) return; // a newer search is on its way
+    if(!r.ok) throw new Error(j.error || "Couldn't reach openbin.ai.");
+    const mine = await pluginCmd([]).catch(()=>({})); if(seq!==storeSeq) return;
+    storeInstalled = {}; (mine.plugins||[]).forEach(p=>{ storeInstalled[p.id] = p.version; });
+    if(!page) host.innerHTML = ""; else host.lastChild.remove(); // the More button
+    const items = j.items||[];
+    if(!items.length && !page) host.appendChild(mk("div","menu-note", q ? "No plugin matches that." : "No plugins are published yet."));
+    items.forEach(p=>host.appendChild(storeRow(p, j.site)));
+    if(host.querySelectorAll(".plg").length < (j.total||0) && items.length){ const b = mk("button",null,"Show more"); b.type = "button"; b.onclick = ()=>{ b.disabled = true; loadStore(page+1); }; host.appendChild(b); }
+  }catch(e){ if(seq!==storeSeq) return; host.innerHTML = ""; host.appendChild(mk("div","menu-note",String(e.message||e))); }
+}
+function storeRow(p, site){
+  const row = mk("div","plg"), ico = mk("div","pico");
+  if(p.iconUrl) ico.style.backgroundImage = "url(/api/plugins/store/icon?id="+encodeURIComponent(p.id)+")"; else ico.textContent = (p.name||p.id||"?")[0].toUpperCase();
+  row.appendChild(ico);
+  const pn = mk("div","pn"), t = mk("div","t");
+  t.appendChild(mk("span",null,p.name)); t.appendChild(mk("span","badge",p.version));
+  if((p.access||[]).includes("write")) t.appendChild(mk("span","badge warn","writes"));
+  if((p.access||[]).includes("transmit")) t.appendChild(mk("span","badge warn","transmits"));
+  pn.appendChild(t); pn.appendChild(mk("div","s",p.description));
+  pn.appendChild(mk("div","s","By "+(p.official ? "OpenBin" : (p.author||{}).displayName||"unknown")+" · "+(p.downloads||0).toLocaleString()+" downloads"));
+  const acts = mk("div","acts"), b = mk("button"), have = storeInstalled[p.id]; b.type = "button";
+  b.textContent = have===p.version ? "Installed" : have ? "Replace "+have+"…" : "Install…"; b.disabled = have===p.version;
+  b.onclick = async ()=>{
+    b.disabled = true; b.textContent = "Installing…";
+    try{ const j = await pluginRun(["install", p.id]); renderPlugins(j.plugins||[]); pluginTab("mine"); await loadCrew(); }
+    catch(e){ alert(String(e.message||e)); b.disabled = false; b.textContent = "Install…"; }
+  };
+  acts.appendChild(b);
+  const a = mk("a",null,"Details"); a.href = site+"/"+encodeURIComponent(p.id); a.target = "_blank"; a.rel = "noopener noreferrer";  acts.appendChild(a);
+  pn.appendChild(acts); row.appendChild(pn); return row;
+}
+function pluginTab(tab){
+  [...$("#pluginTabs").children].forEach(b=>{ const on = b.dataset.tab===tab; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $("#pluginMine").hidden = tab!=="mine"; $("#pluginStore").hidden = tab!=="store";
+  if(tab==="store") loadStore(0);
+}
+$("#pluginTabs").onclick = e=>{ const b = e.target.closest("button"); if(b) pluginTab(b.dataset.tab); };
+$("#pluginSearch").onsubmit = e=>{ e.preventDefault(); loadStore(0); };
+$("#pluginUpdates").onclick = async e=>{
+  const b = e.target; b.disabled = true; b.textContent = "Checking…";
+  try{ const j = await pluginCmd(["update"]); renderPlugins(j.plugins||[]); alert(j.lines.join("\n")); await loadCrew(); }catch(err){ alert(String(err.message||err)); }
+  b.disabled = false; b.textContent = "Check for updates";
+};
 async function openPlugins(){
+  pluginTab("mine");
   $("#pluginsModal").classList.add("open"); $("#pluginsClose").focus();
   try{
     const r = await fetch("/api/plugins"); const j = await r.json().catch(()=>({}));
@@ -2746,7 +2870,7 @@ const CMDS = [
   {n:"/sample",      a:"[path]", d:"attach the raw sample (a path on this machine, or pick a file)"},
   {n:"/console",     d:"show or hide the Console — the backend's live log (Ctrl+`)", busy:true},
   {n:"/skill",       a:"[name|off [name]]", d:"use an agent skill installed on this machine (SKILL.md) — no argument lists them", busy:true},
-  {n:"/plugin",      a:"[install|on|off|remove|icon …]", d:"add-ons that drive hardware (Flipper Zero, Tigard, …) — no argument opens the Plugins window", busy:true},
+  {n:"/plugin",      a:"[search|install|on|off|update|icon …]", d:"add-ons that drive hardware (Flipper Zero, Tigard, …) — no argument opens the Plugins window", busy:true},
   {n:"/dynamic",     a:"on|user|android|off", d:"let Rig run the sample under QEMU/Renode with GDB, or an APK in Android with Frida — off by default"},
   {n:"/open",        d:"open a local file to analyze — a binary or an APK"},
   {n:"/project",     d:"sign in / open one of your cloud projects"},
@@ -2898,18 +3022,13 @@ async function runSlash(line){
     }
     case "/plugin": case "/plugins": {
       try{
-        const run = pluginCmd;
         // Plugin text is someone else's: show it as plain text, never as markup.
         const show = l => say(name, "```\n"+(l||[]).join("\n").replace(/`/g,"'")+"\n```");
         const v = (args[0]||"").toLowerCase();
         if(!v){ openPlugins(); break; }
         if(v==="icon" && args.length===2){ pluginIconFor = args[1].toLowerCase(); $("#pluginIconInput").click(); break; }
         // A path may hold spaces; everything after the verb is one argument.
-        const j = await run(["install","add","import"].includes(v) ? [v, args.slice(1).join(" ")] : args);
-        if(j.confirm){
-          if(!window.confirm(j.lines.join("\n")+"\n\nSwitch it on?")){ say(name, "Left off."); break; }
-          show((await run(j.confirm)).lines);
-        } else show(j.lines);
+        show((await pluginRun(["install","add","import"].includes(v) ? [v, args.slice(1).join(" ")] : args)).lines);
         await loadCrew();
       }catch(e){ say(name, String(e.message||e)); }
       break;

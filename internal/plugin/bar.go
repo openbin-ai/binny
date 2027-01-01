@@ -50,7 +50,11 @@ func files(dir string, all bool) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		out = append(out, filepath.ToSlash(rel))
+		rel = filepath.ToSlash(rel)
+		if !all && !archivePathOK(rel) {
+			return fmt.Errorf("%q can't be a file name on every system — rename it", rel)
+		}
+		out = append(out, rel)
 		if total += info.Size(); len(out) > maxBarFiles || total > maxBarBytes {
 			return fmt.Errorf("plugin is too large (limit: %d files, %d MB)", maxBarFiles, maxBarBytes>>20)
 		}
@@ -140,8 +144,8 @@ func unpack(bar, dir string) error {
 		if strings.HasSuffix(f.Name, "/") && insidePath(strings.TrimSuffix(f.Name, "/")) {
 			continue // folders are created as their files need them
 		}
-		if !insidePath(f.Name) {
-			return fmt.Errorf("archive entry %q points outside the plugin", f.Name)
+		if !archivePathOK(f.Name) {
+			return fmt.Errorf("archive entry %q points outside the plugin or isn't a portable file name", f.Name)
 		}
 		if !f.Mode().IsRegular() {
 			return fmt.Errorf("archive entry %q is not a regular file", f.Name)

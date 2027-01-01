@@ -1,0 +1,10 @@
+{
+  "id": "__ID__-hand",
+  "name": "__NAME__",
+  "title": "What they work on, in a few words",
+  "accent": "#2F9E8F",
+  "blurb": "one line the rest of the crew reads to know when to call on them.",
+  "job": "You work the __NAME__ plugin. Say which tool to start with, what to tell apart from what you infer, and what you can't do.",
+  "defaultTask": "Read the saved note and say what it holds.",
+  "readTools": []
+}

@@ -8,23 +8,26 @@
 //	server/...         an MCP server BINNY starts and talks to over stdio
 //	skills/<n>/SKILL.md  how to use those tools well (optional)
 //	agent.json         a crew member that works them (optional)
+//	README.md          what people read on openbin.ai (optional)
 //
 // A plugin's server is a program: it runs on this machine as the analyst, and
 // nothing here can stop it doing what any program could. What this package
 // does guarantee is that nothing runs until the analyst switches that exact
 // content on (state.go), that it isn't handed BINNY's environment (mcp.go), and
-// that the model only sees tools the manifest declares as read-only (host.go).
+// that a tool the manifest marks as writing or transmitting asks the analyst
+// before every single call (approve.go).
 package plugin
 
 import (
-	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 )
 
 // FormatVersion is the plugin.json format this BINNY understands.
@@ -48,6 +51,10 @@ type Manifest struct {
 	// Icon is a PNG, JPEG, GIF or WebP inside the plugin, shown for it and its
 	// crew member. The analyst can choose their own instead (icon.go).
 	Icon      string   `json:"icon,omitempty"`
+	Homepage  string   `json:"homepage,omitempty"`  // https
+	License   string   `json:"license,omitempty"`   // "MIT", "AGPL-3.0-or-later", …
+	Keywords  []string `json:"keywords,omitempty"`  // for search on openbin.ai
+	MinBinny  string   `json:"minBinny,omitempty"`  // oldest BINNY it works with
 	Platforms []string `json:"platforms,omitempty"` // GOOS values; empty = any
 	Requires  []string `json:"requires,omitempty"`  // programs that must be on PATH
 	// Permissions are plain sentences shown before the plugin is switched on.
@@ -88,7 +95,25 @@ type AgentSpec struct {
 	Job         string   `json:"job"`
 	Voice       string   `json:"voice,omitempty"`
 	DefaultTask string   `json:"defaultTask"`
-	ReadTools   []string `json:"readTools,omitempty"` // BINNY's own read tools it also needs
+	ReadTools   []string `json:"readTools,omitempty"` // BINNY's own read tools it also needs (ReadTools)
+}
+
+// ReadTools are the built-in tools a plugin's crew member may ask for: the
+// ones that only look at the open target. Anything else it names is ignored,
+// so a plugin can't hand its member the sandbox or the report.
+var ReadTools = []string{
+	"get_metadata", "list_functions", "get_function", "get_strings", "find_string_xrefs",
+	"get_imports", "get_exports", "get_data_symbols", "read_data", "xrefs", "reachability",
+	"search", "list_files", "read_file", "get_manifest", "find_definition", "find_usages",
+}
+
+func isReadTool(name string) bool {
+	for _, t := range ReadTools {
+		if t == name {
+			return true
+		}
+	}
+	return false
 }
 
 var (
@@ -114,10 +139,40 @@ func (m *Manifest) Validate() error {
 	if m.Name == "" || m.Version == "" || m.Description == "" {
 		return fmt.Errorf("plugin.json: name, version and description are required")
 	}
+	if !validVersion(m.Version) {
+		return fmt.Errorf("plugin.json: version %q must look like 1.2.3 or 1.2.3-beta.1", m.Version)
+	}
+	if m.MinBinny != "" && !releaseRe.MatchString(m.MinBinny) {
+		return fmt.Errorf("plugin.json: minBinny %q must look like 1.2.3", m.MinBinny)
+	}
+	if u, err := url.Parse(m.Homepage); m.Homepage != "" && (err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || len(m.Homepage) > 200) {
+		return fmt.Errorf("plugin.json: homepage must be an https:// address of at most 200 characters")
+	}
+	if len(m.License) > 60 {
+		return fmt.Errorf("plugin.json: license can be at most 60 characters")
+	}
+	if len(m.Keywords) > 8 {
+		return fmt.Errorf("plugin.json: at most 8 keywords")
+	}
+	for _, k := range m.Keywords {
+		if !keywordRe.MatchString(k) {
+			return fmt.Errorf("plugin.json: keyword %q must be at most 24 characters of a-z, 0-9 and -", k)
+		}
+	}
+	for _, p := range m.Platforms {
+		if p != "linux" && p != "darwin" && p != "windows" {
+			return fmt.Errorf("plugin.json: platform %q must be linux, darwin or windows", p)
+		}
+	}
+	for _, r := range m.Requires {
+		if !requireRe.MatchString(r) {
+			return fmt.Errorf("plugin.json: requires %q must be a program name", r)
+		}
+	}
 	if len(m.Permissions) == 0 {
 		return fmt.Errorf("plugin.json: permissions must say what the plugin touches")
 	}
-	for _, s := range append([]string{m.Name, m.Version, m.Author, m.Description, m.Server.Command}, append(m.Permissions, m.Server.Args...)...) {
+	for _, s := range append([]string{m.Name, m.Version, m.Author, m.Description, m.Homepage, m.License, m.Server.Command}, append(m.Permissions, m.Server.Args...)...) {
 		if !plain(s) {
 			return fmt.Errorf("plugin.json: text fields must be single lines of at most 400 characters without control characters")
 		}
@@ -155,8 +210,18 @@ func (m *Manifest) Validate() error {
 	return nil
 }
 
+// BinnyVersion is this BINNY's version, set at startup. A development build
+// ("dev") is taken to be new enough for everything.
+var BinnyVersion = "dev"
+
 // Supported says why the plugin can't run on this machine ("" = it can).
 func (m *Manifest) Supported() string {
+	if have := strings.TrimPrefix(BinnyVersion, "v"); m.MinBinny != "" && validVersion(have) {
+		// A beta of 1.2.0 already has what 1.2.0 promises.
+		if compareVersions(strings.SplitN(have, "-", 2)[0], m.MinBinny) < 0 {
+			return fmt.Sprintf("%s needs BINNY %s or newer (this is %s) — run `binny update`", m.Name, m.MinBinny, have)
+		}
+	}
 	if len(m.Platforms) == 0 {
 		return ""
 	}
@@ -177,6 +242,11 @@ func (a *AgentSpec) validate() error {
 	}
 	if !plain(a.Name) || !plain(a.Title) || !plain(a.Blurb) {
 		return fmt.Errorf("agent.json: name, title and blurb must be single lines")
+	}
+	for _, t := range a.ReadTools {
+		if !readToolRe.MatchString(t) {
+			return fmt.Errorf("agent.json: bad tool name %q in readTools", t)
+		}
 	}
 	if a.Accent != "" && !accentRe.MatchString(a.Accent) {
 		return fmt.Errorf("agent.json: accent must look like #F5871F")
@@ -210,7 +280,7 @@ func readManifest(dir string) (*Manifest, *AgentSpec, error) {
 		return nil, nil, fmt.Errorf("not a plugin: %w", err)
 	}
 	var m Manifest
-	if err := json.Unmarshal(data, &m); err != nil {
+	if err := decodeStrict(data, &m); err != nil {
 		return nil, nil, fmt.Errorf("plugin.json: %w", err)
 	}
 	if err := m.Validate(); err != nil {
@@ -225,6 +295,11 @@ func readManifest(dir string) (*Manifest, *AgentSpec, error) {
 			return nil, nil, fmt.Errorf("plugin.json: icon: %w", err)
 		}
 	}
+	if data, err := os.ReadFile(filepath.Join(dir, "README.md")); err == nil {
+		if len(data) > maxReadmeBytes || !utf8.Valid(data) {
+			return nil, nil, fmt.Errorf("README.md must be UTF-8 text of at most %d KB", maxReadmeBytes>>10)
+		}
+	}
 	data, err = os.ReadFile(filepath.Join(dir, "agent.json"))
 	if os.IsNotExist(err) {
 		return &m, nil, nil
@@ -233,7 +308,7 @@ func readManifest(dir string) (*Manifest, *AgentSpec, error) {
 		return nil, nil, err
 	}
 	var a AgentSpec
-	if err := json.Unmarshal(data, &a); err != nil {
+	if err := decodeStrict(data, &a); err != nil {
 		return nil, nil, fmt.Errorf("agent.json: %w", err)
 	}
 	if err := a.validate(); err != nil {

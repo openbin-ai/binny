@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"openbin.ai/binny/internal/auth"
 	"openbin.ai/binny/internal/config"
 	"openbin.ai/binny/internal/skills"
 	"openbin.ai/binny/internal/tools"
@@ -27,19 +28,31 @@ const (
 // Host runs the plugins that are switched on. A nil *Host is valid and has no
 // plugins, so code and tests that don't care can ignore it.
 type Host struct {
-	Store *Store
-	data  string // each plugin's own writable folder goes under here
+	Store    *Store
+	Registry *Registry // the marketplace; nil = not available
+	data     string    // each plugin's own writable folder goes under here
 
-	mu      sync.Mutex
-	running map[string]*instance
-	failed  map[string]failure
+	mu       sync.Mutex
+	running  map[string]*instance
+	failed   map[string]failure
+	approver Approver // nil = nobody to ask (approve.go)
 }
 
 type instance struct {
 	plugin Plugin
 	client *client
 	tools  []*tools.Tool
-	held   []string // tools the manifest marks as write/transmit, not offered
+	asking []*tools.Tool // tools that write or transmit: each call asks first
+	listed []mcpTool     // what the server said it offers, declared or not
+}
+
+// offered is the tools the model gets. Without an approver nothing could ask,
+// so the ones that write or transmit stay out of its sight.
+func (in *instance) offered(ask Approver) []*tools.Tool {
+	if ask == nil {
+		return in.tools
+	}
+	return append(append([]*tools.Tool(nil), in.tools...), in.asking...)
 }
 
 type failure struct {
@@ -62,7 +75,16 @@ func DefaultHost() (*Host, error) {
 		}
 		data = filepath.Join(home, ".local", "share")
 	}
-	return NewHost(NewStore(root), filepath.Join(data, "binny", "plugins")), nil
+	h := NewHost(NewStore(root), filepath.Join(data, "binny", "plugins"))
+	ep := config.LoadEndpoints()
+	h.Registry = NewRegistry(ep.APIBase, func() (string, error) {
+		toks, err := auth.NewTokenSource(ep)
+		if err != nil {
+			return "", err
+		}
+		return toks.Token()
+	})
+	return h, nil
 }
 
 // NewHost runs plugins from store, giving each a folder under data.
@@ -153,7 +175,7 @@ func (h *Host) start(p Plugin) (*instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := &instance{plugin: p, client: c}
+	in := &instance{plugin: p, client: c, listed: list}
 	seen := map[string]bool{}
 	for _, t := range list {
 		spec, declared := p.Tools[t.Name]
@@ -161,19 +183,16 @@ func (h *Host) start(p Plugin) (*instance, error) {
 			continue // only what the analyst could read in the manifest
 		}
 		seen[t.Name] = true
-		if spec.Access != AccessRead {
-			// Nothing in BINNY yet asks the analyst before a single tool call,
-			// so tools that change a device or transmit are not offered at all.
-			in.held = append(in.held, t.Name)
-			continue
+		if spec.Access == AccessRead {
+			in.tools = append(in.tools, h.tool(in, t, spec))
+		} else {
+			in.asking = append(in.asking, h.tool(in, t, spec))
 		}
-		in.tools = append(in.tools, in.tool(t, spec))
 	}
-	sort.Strings(in.held)
 	return in, nil
 }
 
-func (in *instance) tool(t mcpTool, spec ToolSpec) *tools.Tool {
+func (h *Host) tool(in *instance, t mcpTool, spec ToolSpec) *tools.Tool {
 	schema := t.InputSchema
 	if schema == nil {
 		schema = tools.Obj(map[string]any{})
@@ -182,9 +201,20 @@ func (in *instance) tool(t mcpTool, spec ToolSpec) *tools.Tool {
 	if spec.TimeoutSec > 0 {
 		limit = time.Duration(spec.TimeoutSec) * time.Second
 	}
+	about := "[" + in.plugin.Name + " plugin] "
+	if spec.Access != AccessRead {
+		about += "[" + spec.Access + ": the analyst is asked before every call] "
+	}
 	return &tools.Tool{
-		Def: tools.Def(in.plugin.ToolPrefix()+t.Name, "["+in.plugin.Name+" plugin] "+t.Description, schema),
+		Def: tools.Def(in.plugin.ToolPrefix()+t.Name, about+t.Description, schema),
 		Handler: func(ctx context.Context, input json.RawMessage) (string, error) {
+			if spec.Access != AccessRead {
+				var err error
+				if input, err = h.approve(ctx, in.plugin, t.Name, spec.Access, input); err != nil {
+					return "", err
+				}
+			}
+			// The time limit is the tool's, so it starts after the analyst's answer.
 			ctx, cancel := context.WithTimeout(ctx, limit)
 			defer cancel()
 			out, err := in.client.callTool(ctx, t.Name, input)
@@ -212,8 +242,12 @@ func clip(s string) string {
 func (h *Host) Tools() *tools.Registry {
 	reg := tools.NewRegistry()
 	live, _ := h.sync()
+	if len(live) == 0 {
+		return reg
+	}
+	ask := h.asker()
 	for _, in := range live {
-		for _, t := range in.tools {
+		for _, t := range in.offered(ask) {
 			if !reg.Has(t.Def.Name) {
 				reg.Add(t)
 			}
@@ -239,10 +273,14 @@ func (h *Host) Members() []Member {
 			continue
 		}
 		m := Member{AgentSpec: *in.plugin.Agent, Plugin: in.plugin.Name, PluginID: in.plugin.ID}
-		for _, t := range in.tools {
+		for _, t := range in.offered(h.asker()) {
 			m.Tools = append(m.Tools, t.Def.Name)
 		}
-		m.Tools = append(m.Tools, in.plugin.Agent.ReadTools...)
+		for _, t := range in.plugin.Agent.ReadTools {
+			if isReadTool(t) {
+				m.Tools = append(m.Tools, t)
+			}
+		}
 		out = append(out, m)
 	}
 	return out
@@ -261,8 +299,16 @@ func (h *Host) Prompt() string {
 	var all []skills.Skill
 	for _, in := range live {
 		fmt.Fprintf(&b, "- %s %s: %s Tools: %s*.", in.plugin.Name, in.plugin.Version, in.plugin.Description, in.plugin.ToolPrefix())
-		if len(in.held) > 0 {
-			fmt.Fprintf(&b, " Not available to you (they write or transmit): %s.", strings.Join(in.held, ", "))
+		if len(in.asking) > 0 {
+			var names []string
+			for _, t := range in.asking {
+				names = append(names, t.Def.Name)
+			}
+			if h.asker() == nil {
+				fmt.Fprintf(&b, " Not available to you (they write or transmit): %s.", join(names))
+			} else {
+				fmt.Fprintf(&b, " These write or transmit, so the analyst is asked before every call: %s. Say why you need one before you call it, and take a no as final.", join(names))
+			}
 		}
 		b.WriteByte('\n')
 		all = append(all, in.plugin.Skills...)

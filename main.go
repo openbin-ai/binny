@@ -51,8 +51,8 @@ func usage() {
                         opened in your browser (binny desktop -h for options)
   binny update          update binny in place to the latest release
                         (--check to only report, --force to reinstall)
-  binny plugin          add-ons that drive hardware: list, install, on, off,
-                        remove, pack (binny plugin help)
+  binny plugin          add-ons that drive hardware: search, install, on, off,
+                        update, or write your own (binny plugin help)
 
 Flags:
 `)
@@ -100,10 +100,10 @@ func runPlugin(args []string) error {
 		if confirm == nil {
 			return nil
 		}
-		fmt.Print("\nSwitch it on? [y/N] ")
+		fmt.Printf("\n%s [y/N] ", plugin.Question(confirm))
 		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-			fmt.Println("Left off.")
+			fmt.Println(plugin.Declined(confirm))
 			return nil
 		}
 		args = confirm
@@ -111,6 +111,7 @@ func runPlugin(args []string) error {
 }
 
 func run() error {
+	plugin.BinnyVersion = version
 	// `binny desktop` is a subcommand, not a flag, so it's read before the
 	// flag set is parsed (and so `binny desktop -h` prints its own help).
 	if len(os.Args) > 1 && os.Args[1] == "desktop" {

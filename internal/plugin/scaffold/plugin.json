@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "id": "__ID__",
+  "name": "__NAME__",
+  "version": "0.1.0",
+  "author": "",
+  "description": "One sentence: what it lets BINNY do.",
+  "license": "",
+  "keywords": [],
+  "requires": ["python3"],
+  "permissions": [
+    "Say in plain words what it reads, and that BINNY sends it to the user's LLM provider",
+    "Say what it writes or transmits, if anything"
+  ],
+  "server": {"command": "python3", "args": ["${PLUGIN_DIR}/server/server.py"]},
+  "tools": {
+    "read_note": {"access": "read"},
+    "save_note": {"access": "write"}
+  }
+}
