@@ -11,18 +11,46 @@ import (
 
 // Usage is the help for the command in all three places it exists.
 const Usage = `plugin                     list installed plugins
-plugin install <file.bar>  install a plugin (a plugin folder works too); it stays off
+plugin search [words]      look through the plugins on openbin.ai
+plugin info <id>           what one of them does, and its versions
+plugin install <id>        install it from openbin.ai (<id>@1.2.3 for one version)
+plugin install <file.bar>  install from a file, or from a folder (./my-plugin)
 plugin on <id>             show what it can do, then switch it on
 plugin off <id>            switch it off and stop it
+plugin update [id]         check for new versions; with an id, install its newest
 plugin remove <id>         delete it
 plugin icon <id> <image>   show your own picture for it (PNG, JPEG, GIF or WebP)
 plugin icon <id> reset     go back to the icon it ships with
-plugin pack <folder> [out] build a .bar from a plugin folder`
+
+Writing one (docs/PLUGINS.md):
+plugin new <id> [folder]   start from a small working plugin
+plugin check <folder>      check it without running it (a .bar works too)
+plugin test <folder>       start it and compare its tools with plugin.json
+plugin test <folder> <tool> [json]   run one of its tools
+plugin pack <folder> [out] build a .bar from it
+plugin publish <folder>    send it to openbin.ai for review`
+
+// Question is what to ask before running the confirm arguments Command gave.
+func Question(confirm []string) string {
+	if len(confirm) > 0 && confirm[0] == "publish" {
+		return "Send it to openbin.ai?"
+	}
+	return "Switch it on?"
+}
+
+// Declined is what to say when the answer was no.
+func Declined(confirm []string) string {
+	if len(confirm) > 0 && confirm[0] == "publish" {
+		return "Nothing was sent."
+	}
+	return "Left off."
+}
 
 // Command runs one /plugin command. It is the whole feature for the CLI, the
-// terminal UI and BINNY Desktop, so consent works the same everywhere: `on`
-// only describes the plugin and returns confirm, the exact arguments that
-// switch on the content just described.
+// terminal UI and BINNY Desktop, so consent works the same everywhere: a
+// command that needs a yes only describes what would happen and returns
+// confirm, the exact arguments that go ahead with the content just described.
+// Question says what to ask.
 func (h *Host) Command(args []string) (out []string, confirm []string, err error) {
 	verb := "list"
 	if len(args) > 0 {
@@ -44,16 +72,83 @@ func (h *Host) Command(args []string) (out []string, confirm []string, err error
 		if err != nil {
 			return nil, nil, err
 		}
+		if id, version, ok := marketName(src); ok {
+			return h.fromMarket(id, version)
+		}
 		p, replaced, err := h.Store.Install(expandHome(src))
 		if err != nil {
 			return nil, nil, err
 		}
-		h.sync() // a replaced version stops now
-		out = append(out, fmt.Sprintf("Installed %s %s (%s).", p.Name, p.Version, p.ID))
-		if replaced != "" {
-			out = append(out, fmt.Sprintf("It replaces %s. New files need switching on again.", replaced))
+		if err := h.Store.setOrigin(p.ID, nil); err != nil {
+			return nil, nil, err
 		}
-		return append(out, "It is off. `plugin on "+p.ID+"` shows what it can do and switches it on."), nil, nil
+		return h.installed(p, replaced, nil)
+	case "search", "find", "browse":
+		return h.search(strings.Join(args, " "))
+	case "info", "show":
+		id, err := one()
+		if err != nil {
+			return nil, nil, err
+		}
+		return h.info(strings.ToLower(id))
+	case "update", "upgrade":
+		if len(args) == 0 {
+			return h.outdated()
+		}
+		return h.update(strings.ToLower(args[0]))
+	case "new", "create", "init":
+		id, err := one()
+		if err != nil {
+			return nil, nil, err
+		}
+		dir := args[0]
+		if len(args) > 1 {
+			id, dir = args[0], expandHome(strings.Join(args[1:], " "))
+		}
+		if err := New(id, dir); err != nil {
+			return nil, nil, err
+		}
+		return []string{
+			"Made a working plugin in " + dir + ".",
+			"Its tools are in server/server.py; plugin.json lists them and says what they may do.",
+			"Try it: plugin test ./" + strings.TrimPrefix(dir, "./"),
+		}, nil, nil
+	case "check", "validate", "lint":
+		src, err := one()
+		if err != nil {
+			return nil, nil, err
+		}
+		p, bar, done, err := open(expandHome(src))
+		if err != nil {
+			return nil, nil, err
+		}
+		defer done()
+		out := append(describe(p), "", "The plugin is valid.")
+		for _, a := range advice(p, bar) {
+			out = append(out, "  could be better: "+a)
+		}
+		return out, nil, nil
+	case "test", "try":
+		src, err := one()
+		if err != nil {
+			return nil, nil, err
+		}
+		tool, input := "", ""
+		if len(args) > 1 {
+			src, tool, input = args[0], args[1], strings.Join(args[2:], " ")
+		}
+		out, err := Trial(expandHome(src), tool, input)
+		return out, nil, err
+	case "publish", "submit":
+		src, err := one()
+		if err != nil {
+			return nil, nil, err
+		}
+		sum := ""
+		if last := args[len(args)-1]; len(args) > 1 && sumRe.MatchString(last) {
+			src, sum = strings.Join(args[:len(args)-1], " "), last
+		}
+		return h.publish(src, sum)
 	case "on", "enable":
 		if len(args) == 0 {
 			_, err := one()
@@ -100,6 +195,9 @@ func (h *Host) Command(args []string) (out []string, confirm []string, err error
 		if err := h.Store.Remove(id); err != nil {
 			return nil, nil, err
 		}
+		if err := h.Store.setOrigin(strings.ToLower(id), nil); err != nil {
+			return nil, nil, err
+		}
 		h.sync()
 		return []string{strings.ToLower(id) + " is removed. Files it saved are kept in " + filepath.Join(h.data, strings.ToLower(id)) + "."}, nil, nil
 	case "icon":
@@ -140,10 +238,7 @@ func (h *Host) Command(args []string) (out []string, confirm []string, err error
 		if err != nil {
 			return nil, nil, err
 		}
-		dst := m.ID + "-" + m.Version + ".bar"
-		if strings.ContainsAny(dst, `/\`) {
-			return nil, nil, fmt.Errorf("plugin.json: version %q can't be part of a file name", m.Version)
-		}
+		dst := barName(m)
 		if len(args) > 1 {
 			dst = expandHome(args[1])
 		}
@@ -161,7 +256,7 @@ func (h *Host) listing() ([]string, []string, error) {
 		return nil, nil, err
 	}
 	if len(all) == 0 {
-		return []string{"No plugins installed. `plugin install <file.bar>` adds one."}, nil, nil
+		return []string{"No plugins installed. `plugin search` shows what is on openbin.ai."}, nil, nil
 	}
 	_, problems := h.sync()
 	var out []string
@@ -209,9 +304,9 @@ func describe(p Plugin) []string {
 			held = append(held, n+" ("+t.Access+")")
 		}
 	}
-	out = append(out, "Tools BINNY can use: "+join(read))
+	out = append(out, "Tools it says only read, which BINNY uses without asking: "+join(read))
 	if len(held) > 0 {
-		out = append(out, "Tools kept from BINNY for now: "+join(held))
+		out = append(out, "Tools that ask you before every single call: "+join(held))
 	}
 	if p.Agent != nil {
 		out = append(out, fmt.Sprintf("It adds a crew member: %s — %s", p.Agent.Name, p.Agent.Title))
@@ -227,8 +322,11 @@ func (h *Host) started(p Plugin) ([]string, []string, error) {
 			continue
 		}
 		var names []string
-		for _, t := range in.tools {
+		for _, t := range in.offered(nil) {
 			names = append(names, t.Def.Name)
+		}
+		for _, t := range in.asking {
+			names = append(names, t.Def.Name+" (asks you first)")
 		}
 		out := []string{fmt.Sprintf("%s is on. Tools: %s", p.Name, join(names))}
 		if p.Agent != nil {

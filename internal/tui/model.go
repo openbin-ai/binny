@@ -103,14 +103,16 @@ type Model struct {
 	program       *tea.Program // for pushing streaming deltas from the loop goroutine
 	engine        *agent.Engine
 	inv           *agent.Investigation
-	pluginConfirm []string // what `/plugin yes` would run (plugins.go)
-	engineStarted bool     // Start() called — follow-up text continues (Ask), never restarts
-	modeExplicit  bool     // user set the mode with /mode — suppresses auto-detection from intel
-	agentRunning  bool     // engine loop in flight
-	awaiting      bool     // engine suspended on ask_user; next input answers it
-	reviewIdle    bool     // draft ready / conversational — free text is a follow-up
-	checkpoint    bool     // Supervised/Collaborative: paused at a phase boundary
-	capPaused     bool     // paused on a spend cap — Enter/continue extends, /stop wraps up
+	pluginConfirm []string     // what `/plugin yes` would run (plugins.go)
+	pluginBusy    bool         // a /plugin command is running
+	pluginAsks    []*pluginAsk // plugin calls waiting for /plugin allow or deny, oldest first
+	engineStarted bool         // Start() called — follow-up text continues (Ask), never restarts
+	modeExplicit  bool         // user set the mode with /mode — suppresses auto-detection from intel
+	agentRunning  bool         // engine loop in flight
+	awaiting      bool         // engine suspended on ask_user; next input answers it
+	reviewIdle    bool         // draft ready / conversational — free text is a follow-up
+	checkpoint    bool         // Supervised/Collaborative: paused at a phase boundary
+	capPaused     bool         // paused on a spend cap — Enter/continue extends, /stop wraps up
 
 	streaming string // live assistant text being streamed this turn
 	liveAgent string // crew member whose step is running (tags the live stream)
@@ -198,7 +200,10 @@ func New(sess *app.Session, needSetup bool) *Model {
 
 // SetProgram wires the tea.Program so the agent goroutine can push streaming
 // text deltas via p.Send. Called once after NewProgram.
-func (m *Model) SetProgram(p *tea.Program) { m.program = p }
+func (m *Model) SetProgram(p *tea.Program) {
+	m.program = p
+	m.sess.Plugins.SetApprover(m.askPlugin)
+}
 
 func (m *Model) Init() tea.Cmd {
 	// The landing screen (start menu / first-run setup) is static; projects load
@@ -268,6 +273,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case samplesMsg:
 		return m.handleSamplesMsg(msg)
+
+	case pluginDoneMsg:
+		m.handlePluginDone(msg)
+		return m, nil
+
+	case pluginAskMsg:
+		m.pluginAsks = append(m.pluginAsks, msg.ask)
+		if len(m.pluginAsks) == 1 {
+			m.showPluginAsk()
+		}
+		return m, nil
+
+	case pluginAskGoneMsg:
+		m.dropPluginAsk(msg.ask)
+		return m, nil
 
 	case modelsFetchedMsg:
 		return m.handleModelsFetched(msg)
@@ -715,6 +735,8 @@ func (m *Model) submitSlash(val string) (tea.Model, tea.Cmd) {
 		return m, m.cmdUpload()
 	case "/samples":
 		return m, m.cmdSamples()
+	case "/plugin", "/plugins":
+		return m, m.cmdPlugin(fields[1:])
 	case "/switch", "/use":
 		return m, m.cmdSwitch(strings.TrimSpace(strings.TrimPrefix(val, fields[0])))
 	case "/dynamic":

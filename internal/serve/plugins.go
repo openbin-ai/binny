@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"openbin.ai/binny/internal/agent"
 	"openbin.ai/binny/internal/plugin"
@@ -97,7 +98,54 @@ func (s *server) handlePlugins(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "confirm": confirm, "plugins": s.pluginList()})
+	out := map[string]any{"lines": lines, "confirm": confirm, "plugins": s.pluginList()}
+	if confirm != nil {
+		out["question"], out["declined"] = plugin.Question(confirm), plugin.Declined(confirm)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handlePluginStore searches openbin.ai for the Plugins window (GET ?q=&page=).
+// It goes through here so the page itself never talks to another site.
+func (s *server) handlePluginStore(w http.ResponseWriter, r *http.Request) {
+	if s.plugins == nil || s.plugins.Registry == nil {
+		writeErr(w, http.StatusServiceUnavailable, "the plugin store is unavailable")
+		return
+	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 0 {
+		page = 0
+	}
+	res, err := s.plugins.Registry.Search(r.URL.Query().Get("q"), "downloads", page)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": res.Items, "total": res.Total, "site": s.plugins.Registry.Site})
+}
+
+// handlePluginStoreIcon relays a listed plugin's picture (GET ?id=).
+func (s *server) handlePluginStoreIcon(w http.ResponseWriter, r *http.Request) {
+	if s.plugins == nil || s.plugins.Registry == nil {
+		writeErr(w, http.StatusServiceUnavailable, "the plugin store is unavailable")
+		return
+	}
+	data, mime, err := s.plugins.Registry.Icon(r.URL.Query().Get("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no icon")
+		return
+	}
+	writeImage(w, data, mime, "private, max-age=3600")
+}
+
+// writeImage sends a picture someone else made so that a browser can only
+// show it.
+func writeImage(w http.ResponseWriter, data []byte, mime, cache string) {
+	w.Header().Set("Content-Type", mime)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	w.Header().Set("Cache-Control", cache)
+	_, _ = w.Write(data)
 }
 
 // handlePluginIcon serves a plugin's icon (GET), puts the analyst's own picture
@@ -120,11 +168,7 @@ func (s *server) handlePluginIcon(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, err.Error())
 			return
 		}
-		w.Header().Set("Content-Type", mime)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable") // the URL carries the stamp
-		_, _ = w.Write(data)
+		writeImage(w, data, mime, "private, max-age=31536000, immutable") // the URL carries the stamp
 		return
 	case http.MethodPost:
 		data, err := io.ReadAll(io.LimitReader(r.Body, plugin.MaxIconBytes+1))

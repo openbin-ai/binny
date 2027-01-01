@@ -89,6 +89,7 @@ func Run(ctx context.Context, opts Options) error {
 		log.Printf("plugins are unavailable: %v", err)
 	} else {
 		s.plugins = h
+		h.SetApprover(s.ask)
 		defer h.Close()
 		go agent.SyncPlugins(h) // starting them can take seconds; don't hold up the window
 	}
@@ -170,7 +171,8 @@ type server struct {
 
 	skillsOn []skills.Skill // agent skills the analyst switched on (/skill; skills.go). Not tied to a target; never persisted
 
-	plugins *plugin.Host // plugins the analyst switched on (plugins.go); nil = none
+	plugins   *plugin.Host // plugins the analyst switched on (plugins.go); nil = none
+	approvals approvals    // plugin calls waiting for a yes or no (approve.go)
 
 	conOnce sync.Once
 	con     *console // the Console's log ring (console.go); use s.console()
@@ -360,6 +362,9 @@ func (s *server) routes() http.Handler {
 	mux.HandleFunc("/api/skills", s.handleSkills)
 	mux.HandleFunc("/api/plugins", s.handlePlugins)
 	mux.HandleFunc("/api/plugins/icon", s.handlePluginIcon)
+	mux.HandleFunc("/api/plugins/approvals", s.handleApprovals)
+	mux.HandleFunc("/api/plugins/store", s.handlePluginStore)
+	mux.HandleFunc("/api/plugins/store/icon", s.handlePluginStoreIcon)
 	mux.HandleFunc("/api/console", s.handleConsole)
 	mux.HandleFunc("/api/chat", s.handleChat)
 	mux.HandleFunc("/api/crew", s.handleCrew)
