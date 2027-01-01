@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -23,6 +25,9 @@ var scaffold embed.FS
 func New(id, dir string) error {
 	if !idRe.MatchString(id) {
 		return fmt.Errorf("id %q must be 2-31 characters of a-z, 0-9 and -, starting with a letter", id)
+	}
+	if reserved(id) {
+		return fmt.Errorf("the id %q is kept for OpenBin's own plugins; choose another one", id)
 	}
 	if len(id)+len("-hand") > 31 {
 		return fmt.Errorf("id %q is too long to start from (at most 26 characters)", id)
@@ -54,6 +59,50 @@ func New(id, dir string) error {
 	})
 }
 
+// reserved ids are refused by openbin.ai from anyone but OpenBin.
+func reserved(id string) bool {
+	switch id {
+	case "openbin", "openapk", "binny", "flipper", "tigard":
+		return true
+	}
+	return strings.HasPrefix(id, "openbin-") || strings.HasPrefix(id, "openapk-") || strings.HasPrefix(id, "binny-")
+}
+
+// starterText finds sentences of the scaffold that p still has.
+func starterText(p Plugin) []string {
+	var from Manifest
+	data, _ := scaffold.ReadFile("scaffold/plugin.json")
+	if json.Unmarshal(data, &from) != nil {
+		return nil
+	}
+	var out []string
+	if p.Description == from.Description {
+		out = append(out, "description")
+	}
+	for _, a := range p.Permissions {
+		for _, b := range from.Permissions {
+			if a == b {
+				return append(out, "permissions")
+			}
+		}
+	}
+	return out
+}
+
+// unknownTools finds names in text that look like this plugin's tools and
+// aren't.
+func unknownTools(p Plugin, text string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\b`+p.ToolPrefix()+`[a-z0-9][a-z0-9_]*`).FindAllString(text, -1) {
+		if _, ok := p.Tools[strings.TrimPrefix(m, p.ToolPrefix())]; !ok && !seen[m] {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 // open loads a plugin from a folder or a .bar without installing or running
 // it, the way it would be after installing. The caller calls done.
 func open(src string) (p Plugin, bar string, done func(), err error) {
@@ -64,7 +113,7 @@ func open(src string) (p Plugin, bar string, done func(), err error) {
 	done = func() { os.RemoveAll(tmp) }
 	defer func() {
 		if err != nil {
-			done()
+			os.RemoveAll(tmp) // not done(): an error return has set it to nil
 		}
 	}()
 	info, err := os.Stat(src)
@@ -102,6 +151,9 @@ func advice(p Plugin, bar string) []string {
 	if p.License == "" {
 		say("plugin.json has no license, so nobody knows whether they may change or share it")
 	}
+	for _, f := range starterText(p) {
+		say("plugin.json: %s still has the starter's text", f)
+	}
 	if _, err := os.Stat(filepath.Join(p.Dir, "README.md")); err != nil {
 		say("there is no README.md, which is the plugin's page on openbin.ai")
 	}
@@ -111,6 +163,9 @@ func advice(p Plugin, bar string) []string {
 	for _, s := range p.Skills {
 		if s.Truncated {
 			say("skill %s is too long; the end is cut off", s.Name)
+		}
+		for _, t := range unknownTools(p, s.Body) {
+			say("skill %s names %s, which isn't one of the plugin's tools", s.Name, t)
 		}
 	}
 	paths := []string{}
@@ -128,6 +183,9 @@ func advice(p Plugin, bar string) []string {
 		}
 	}
 	if p.Agent != nil {
+		for _, t := range unknownTools(p, p.Agent.Job) {
+			say("agent.json names %s, which isn't one of the plugin's tools", t)
+		}
 		for _, t := range p.Agent.ReadTools {
 			if !isReadTool(t) {
 				say("agent.json: %s isn't a tool a plugin's crew member can have; it is ignored (allowed: %s)", t, strings.Join(ReadTools, ", "))
@@ -186,22 +244,27 @@ func Trial(src, tool, args string) ([]string, error) {
 	}
 
 	offered := map[string]bool{}
+	problems := []string{}
 	for _, t := range in.listed {
 		offered[t.Name] = true
 		spec, declared := p.Tools[t.Name]
 		switch {
 		case !declared:
-			out = append(out, "  PROBLEM  "+t.Name+" isn't in plugin.json, so BINNY ignores it")
+			problems = append(problems, "  PROBLEM  "+t.Name+" isn't in plugin.json, so BINNY ignores it")
 		case strings.TrimSpace(t.Description) == "":
-			out = append(out, "  PROBLEM  "+t.Name+" has no description; the model won't know when to use it")
+			problems = append(problems, "  PROBLEM  "+t.Name+" has no description; the model won't know when to use it")
 		default:
 			out = append(out, fmt.Sprintf("  ok       %s (%s)", t.Name, spec.Access))
 		}
 	}
 	for n := range p.Tools {
 		if !offered[n] {
-			out = append(out, "  PROBLEM  "+n+" is in plugin.json, but the server doesn't offer it")
+			problems = append(problems, "  PROBLEM  "+n+" is in plugin.json, but the server doesn't offer it")
 		}
+	}
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return nil, fmt.Errorf("the server and plugin.json don't match:\n%s", strings.Join(problems, "\n"))
 	}
 	return append(out, "Run one with: plugin test "+src+" <tool> '{\"argument\": \"value\"}'"), nil
 }

@@ -275,11 +275,55 @@ func TestScaffoldWorks(t *testing.T) {
 }
 
 func TestTrialFindsMismatches(t *testing.T) {
-	out, err := Trial("testdata/demo", "", "")
-	if err != nil {
-		t.Skip(err)
+	_, err := Trial("testdata/demo", "", "")
+	if err == nil || !strings.Contains(err.Error(), "undeclared isn't in plugin.json") {
+		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(strings.Join(out, "\n"), "undeclared isn't in plugin.json") {
-		t.Fatalf("%v", out)
+}
+
+// A mistake in the files has to come back as a message, for both commands.
+func TestAuthorMistakesAreExplained(t *testing.T) {
+	h := testHost(t)
+	dir := filepath.Join(t.TempDir(), "rf-probe")
+	mustRun(t, h, "new", "rf-probe", dir)
+	manifest := filepath.Join(dir, "plugin.json")
+	good, _ := os.ReadFile(manifest)
+	for want, bad := range map[string]string{
+		"unknown field":     strings.Replace(string(good), `"format"`, `"foo": 1, "format"`, 1),
+		"must look like":    strings.Replace(string(good), "0.1.0", "0.1", 1),
+		"invalid character": "{nope",
+		"not a plugin":      "",
+	} {
+		os.WriteFile(manifest, []byte(bad), 0o644)
+		if bad == "" {
+			os.Remove(manifest)
+		}
+		for _, verb := range []string{"check", "test"} {
+			if _, _, err := h.Command([]string{verb, dir}); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want %q", verb, err, want)
+			}
+		}
+	}
+	if _, _, err := h.Command([]string{"check", filepath.Join(dir, "missing")}); err == nil {
+		t.Error("a missing folder passed")
+	}
+
+	os.WriteFile(manifest, good, 0o644)
+	skill := filepath.Join(dir, "skills", "rf-probe", "SKILL.md")
+	text, _ := os.ReadFile(skill)
+	os.WriteFile(skill, append(text, "\nThen rf_probe_nope.\n"...), 0o644)
+	out, _ := mustRun(t, h, "check", dir)
+	for _, want := range []string{"description still has", "permissions still has", "names rf_probe_nope"} {
+		if !strings.Contains(strings.Join(out, "\n"), want) {
+			t.Errorf("check didn't say %q: %v", want, out)
+		}
+	}
+	if strings.Contains(strings.Join(out, "\n"), "names rf_probe_read_note") {
+		t.Error("check complained about a real tool")
+	}
+	for _, id := range []string{"flipper", "binny-x"} {
+		if err := New(id, filepath.Join(t.TempDir(), id)); err == nil {
+			t.Errorf("made a plugin with the reserved id %s", id)
+		}
 	}
 }

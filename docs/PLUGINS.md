@@ -45,6 +45,15 @@ A plugin can bring a crew member. `@flip what's saved on my Flipper?` works in D
 
 ## Writing one
 
+To have a coding agent write it, paste this into Claude Code, Codex, Cursor or similar:
+
+```
+Build a BINNY plugin by following these instructions:
+https://openbin.ai/binny-plugin.md
+```
+
+To write it yourself:
+
 ```
 binny plugin new my-device              # a small working plugin in ./my-device
 binny plugin test ./my-device           # starts it, compares its tools with plugin.json

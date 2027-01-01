@@ -27,6 +27,7 @@
   <a href="#meet-the-crew"><b>The crew</b></a> ·
   <a href="#binny-desktop"><b>Desktop</b></a> ·
   <a href="#dynamic-analysis"><b>Dynamic analysis</b></a> ·
+  <a href="#plugins"><b>Plugins</b></a> ·
   <a href="#models"><b>Models</b></a> ·
   <a href="#commands"><b>Commands</b></a> ·
   <a href="https://github.com/openbin-ai/binny/releases"><b>Releases</b></a> ·
@@ -49,6 +50,7 @@ It runs on your own model key, or on a local model. Nothing about your sample go
 - **Terminal and Desktop.** The same engine in a TUI and in a graphical shell in your browser.
 - **Local decompile.** Ghidra for binaries and firmware, JADX for APKs, on your machine. Nothing is uploaded.
 - **Dynamic analysis, opt-in.** QEMU or Renode with GDB for binaries; a real Android guest with Frida for APKs.
+- **Plugins.** Add hardware and tools BINNY has no built-in support for, or write your own. Anything that writes or transmits asks you before every call.
 - **Your skills.** `SKILL.md` folders already installed for Claude Code, Codex and other agents work here too.
 
 ## Contents
@@ -59,6 +61,7 @@ It runs on your own model key, or on a local model. Nothing about your sample go
 - [BINNY Desktop](#binny-desktop)
 - [What it does](#what-it-does)
 - [Dynamic analysis](#dynamic-analysis)
+- [Plugins](#plugins)
 - [Models](#models)
 - [Commands](#commands)
 - [Requirements](#requirements)
@@ -240,6 +243,44 @@ The Android image needs a Linux host with KVM (`/dev/kvm`). It contains the Andr
 
 Good to know for Android runs: the guest has no network, so hook where a request is built and not where the response arrives; hooks in ARM-only native libraries are unreliable because that code is translated; and a split APK or XAPK has to be unpacked to its base APK first. More detail is in [docs/DESKTOP.md](docs/DESKTOP.md) §7.
 
+## Plugins
+
+A plugin gives BINNY new tools, such as a radio or a debug probe, and sometimes a new crew member to work them. Plugins are free, and anyone can publish one on openbin.ai.
+
+```sh
+binny plugin search nfc      # look through the plugins on openbin.ai
+binny plugin info <id>       # what one does, and its versions
+binny plugin install <id>    # download it, see what it can do, and choose whether to switch it on
+binny plugin update          # check for newer versions
+```
+
+`/plugin` does the same in the terminal UI, and Desktop has a **Plugins** window. Two plugins are in this repository, both for Linux and both read-only: [Flipper Zero](plugins/flipper) and [Tigard](plugins/tigard). From a clone, `binny plugin install ./plugins/flipper` installs one.
+
+**A plugin is a program that runs on your computer with your access**, so only switch on ones you trust. To help you decide:
+
+- Nothing runs until you switch it on, and it switches off again if its files change.
+- Tools marked `write` or `transmit` ask before every call and show exactly what would be sent. There is no "always allow".
+- OpenBin reviews each version before listing it, and BINNY checks that what it downloads is what was published. Neither proves that a plugin is safe.
+
+### Write your own
+
+Paste this into Claude Code, Codex, Cursor or another coding agent:
+
+```
+Build a BINNY plugin by following these instructions:
+https://openbin.ai/binny-plugin.md
+```
+
+Or start from a small working plugin yourself:
+
+```sh
+binny plugin new my-device         # makes ./my-device
+binny plugin test ./my-device      # starts it and checks its tools
+binny plugin publish ./my-device   # sends it to OpenBin for review
+```
+
+The `.bar` format, the trust rules and publishing are described in [docs/PLUGINS.md](docs/PLUGINS.md).
+
 ## Models
 
 Bring your own key. `/key` stores a key locally, `/model` switches, `/models` lists what is configured. `/endpoint <url>` points a provider at another host, for example a gateway that fronts the Claude Messages API on your own domain. Config lives in `~/.config/binny/config.json`.
@@ -282,7 +323,7 @@ Type `/` in the prompt for the palette, or `/help` for the full list.
 | `/skip` | end the crew member at work and move the mission on |
 | `/experience` | review the crew's method notes; keep lessons from this run |
 | `/skill [name \| off [name]]` | list installed agent skills (`SKILL.md` folders) and switch one on for this session |
-| `/plugin [search \| install \| on \| off \| update …]` | add-ons that drive hardware (Flipper Zero, Tigard, …); see [docs/PLUGINS.md](docs/PLUGINS.md) |
+| `/plugin [search \| install \| on \| off \| update …]` | find, install and manage [plugins](#plugins) |
 | `/dynamic [on\|user\|android\|off]` | let the crew run the sample under QEMU / Renode with GDB, or an APK in Android with Frida (off by default) |
 | **Samples** | |
 | `/sample <path>` | attach the raw binary (enables extraction) |
@@ -308,6 +349,7 @@ Type `/` in the prompt for the palette, or `/help` for the full list.
 | A model | an API key for a provider, or a local model server (Ollama, LM Studio) |
 | OpenBin / OpenAPK projects | the `openbin` CLI, signed in once |
 | `/decompile` and the sandbox `run` tool | Docker |
+| A plugin | whatever its page lists; the two in this repository need Linux and Python 3, and Tigard also needs `flashrom` |
 | `/dynamic on` | Docker and the `openbin/binny-dynamic` image |
 | `/dynamic android` | a Linux host with KVM, Docker and the `openbin/binny-android` image |
 
